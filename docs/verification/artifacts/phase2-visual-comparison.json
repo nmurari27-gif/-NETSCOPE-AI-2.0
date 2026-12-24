@@ -1,0 +1,62 @@
+{
+  "newUrl": "http://127.0.0.1:5173/",
+  "refUrl": "http://127.0.0.1:4174/",
+  "refTitle": "NETSCOPE AI - Network Investigation & Cybersecurity Intelligence",
+  "rootTokens": {
+    "new": {
+      "accentRed": "#C8101E",
+      "sidebarBg": "#101114",
+      "textPrimary": "#17191D",
+      "borderColor": "#E1E3E8"
+    },
+    "ref": {
+      "accentRed": "#C8101E",
+      "sidebarBg": "#101114",
+      "textPrimary": "#17191D",
+      "borderColor": "#E1E3E8"
+    }
+  },
+  "rootTokenDiffs": [],
+  "computedStyleDiffs": [
+    {
+      "selector": ".app-container",
+      "property": "height",
+      "new": "1301.83px",
+      "ref": "1325.02px"
+    },
+    {
+      "selector": ".backend-pill-badge",
+      "property": "backgroundColor",
+      "new": "rgb(236, 253, 245)",
+      "ref": "rgb(254, 242, 242)"
+    },
+    {
+      "selector": ".backend-pill-badge",
+      "property": "color",
+      "new": "rgb(6, 95, 70)",
+      "ref": "rgb(153, 27, 27)"
+    },
+    {
+      "selector": ".backend-pill-badge",
+      "property": "border",
+      "new": "0px none rgb(6, 95, 70)",
+      "ref": "0px none rgb(153, 27, 27)"
+    },
+    {
+      "selector": ".backend-pill-badge",
+      "property": "width",
+      "new": "147.344px",
+      "ref": "123.344px"
+    },
+    {
+      "selector": ".metric-card",
+      "property": "width",
+      "new": "263.844px",
+      "ref": "270px"
+    }
+  ],
+  "refPageHeadings": {
+    "upload": "Upload Network Capture",
+    "settings": "Settings"
+  }
+}

@@ -1,0 +1,480 @@
+{
+  "capture_id": "5c8d3013262d45779efd6f51696d5e69",
+  "filename": "sample_capture.pcap",
+  "file_size_bytes": 1644,
+  "engine": "tshark",
+  "tshark_available": true,
+  "analyzed_at": "2026-12-24T14:00:56.518257Z",
+  "total_packets": 20,
+  "total_bytes": 1300,
+  "duration_seconds": 0.76,
+  "start_time": "2025-11-30T10:53:20Z",
+  "end_time": "2025-11-30T10:53:20.760000Z",
+  "severity": "HIGH",
+  "source_ips": [
+    {
+      "ip": "192.168.1.50",
+      "packet_count": 8,
+      "bytes": 432
+    },
+    {
+      "ip": "192.168.1.10",
+      "packet_count": 6,
+      "bytes": 437
+    },
+    {
+      "ip": "93.184.216.34",
+      "packet_count": 2,
+      "bytes": 148
+    },
+    {
+      "ip": "8.8.8.8",
+      "packet_count": 1,
+      "bytes": 94
+    },
+    {
+      "ip": "192.168.1.12",
+      "packet_count": 1,
+      "bytes": 81
+    },
+    {
+      "ip": "192.168.1.14",
+      "packet_count": 1,
+      "bytes": 54
+    },
+    {
+      "ip": "1.1.1.1",
+      "packet_count": 1,
+      "bytes": 54
+    }
+  ],
+  "dest_ips": [
+    {
+      "ip": "192.168.1.10",
+      "packet_count": 11,
+      "bytes": 674
+    },
+    {
+      "ip": "93.184.216.34",
+      "packet_count": 4,
+      "bytes": 305
+    },
+    {
+      "ip": "8.8.8.8",
+      "packet_count": 2,
+      "bytes": 159
+    },
+    {
+      "ip": "1.1.1.1",
+      "packet_count": 1,
+      "bytes": 54
+    },
+    {
+      "ip": "192.168.1.14",
+      "packet_count": 1,
+      "bytes": 54
+    },
+    {
+      "ip": "192.168.1.50",
+      "packet_count": 1,
+      "bytes": 54
+    }
+  ],
+  "protocols": [
+    {
+      "protocol": "TCP",
+      "count": 15,
+      "percentage": 75
+    },
+    {
+      "protocol": "DNS",
+      "count": 3,
+      "percentage": 15
+    },
+    {
+      "protocol": "HTTP",
+      "count": 2,
+      "percentage": 10
+    }
+  ],
+  "tcp_stats": {
+    "total_packets": 17,
+    "syn_count": 10,
+    "syn_ack_count": 2,
+    "rst_count": 1,
+    "fin_count": 1,
+    "unique_dst_ports": [
+      22,
+      23,
+      80,
+      443,
+      445,
+      3389,
+      4444,
+      8080,
+      41007,
+      54210,
+      55012
+    ]
+  },
+  "udp_stats": {
+    "total_packets": 3,
+    "unique_dst_ports": [
+      53,
+      53100
+    ]
+  },
+  "dns_stats": {
+    "total_queries": 3,
+    "unique_domains": [
+      "api.netscope.local",
+      "telemetry.example.org"
+    ],
+    "top_domains": [
+      {
+        "domain": "api.netscope.local",
+        "count": 2
+      },
+      {
+        "domain": "telemetry.example.org",
+        "count": 1
+      }
+    ]
+  },
+  "http_stats": {
+    "total_requests": 1,
+    "methods": {
+      "GET": 1
+    },
+    "hosts": [
+      "api.netscope.local"
+    ],
+    "uris": [
+      "/api/v1/health"
+    ]
+  },
+  "suspicious_activity": [
+    {
+      "title": "Multi-Port TCP SYN Probing Detected",
+      "severity": "HIGH",
+      "category": "Port Reconnaissance",
+      "description": "Source 192.168.1.50 initiated SYN probes to 8 distinct destination ports (22, 23, 80, 443, 445, 3389, 4444, 8080).",
+      "source_ip": "192.168.1.50",
+      "dest_ip": null,
+      "dest_port": null,
+      "packet_count": 8
+    },
+    {
+      "title": "Traffic to High-Risk Port 23",
+      "severity": "HIGH",
+      "category": "Suspicious Service Port",
+      "description": "Observed 1 packet(s) targeting port 23 (Telnet (Cleartext Remote Access)) from 192.168.1.50 to 192.168.1.10.",
+      "source_ip": "192.168.1.50",
+      "dest_ip": "192.168.1.10",
+      "dest_port": 23,
+      "packet_count": 1
+    },
+    {
+      "title": "Traffic to High-Risk Port 4444",
+      "severity": "HIGH",
+      "category": "Suspicious Service Port",
+      "description": "Observed 1 packet(s) targeting port 4444 (Metasploit / Reverse Shell Default Port) from 192.168.1.50 to 192.168.1.10.",
+      "source_ip": "192.168.1.50",
+      "dest_ip": "192.168.1.10",
+      "dest_port": 4444,
+      "packet_count": 1
+    },
+    {
+      "title": "Traffic to High-Risk Port 445",
+      "severity": "MEDIUM",
+      "category": "Suspicious Service Port",
+      "description": "Observed 1 packet(s) targeting port 445 (SMB / Microsoft-DS) from 192.168.1.50 to 192.168.1.10.",
+      "source_ip": "192.168.1.50",
+      "dest_ip": "192.168.1.10",
+      "dest_port": 445,
+      "packet_count": 1
+    },
+    {
+      "title": "Traffic to High-Risk Port 3389",
+      "severity": "MEDIUM",
+      "category": "Suspicious Service Port",
+      "description": "Observed 1 packet(s) targeting port 3389 (RDP (Remote Desktop Protocol)) from 192.168.1.50 to 192.168.1.10.",
+      "source_ip": "192.168.1.50",
+      "dest_ip": "192.168.1.10",
+      "dest_port": 3389,
+      "packet_count": 1
+    },
+    {
+      "title": "Unencrypted HTTP Traffic Observed",
+      "severity": "LOW",
+      "category": "Cleartext Protocol",
+      "description": "Detected 1 unencrypted HTTP request(s) transmitted in cleartext.",
+      "source_ip": null,
+      "dest_ip": null,
+      "dest_port": null,
+      "packet_count": 1
+    }
+  ],
+  "packets_preview": [
+    {
+      "id": 21,
+      "frame_number": 1,
+      "timestamp": 0,
+      "protocol": "DNS",
+      "source_ip": "192.168.1.10",
+      "source_port": 53100,
+      "dest_ip": "8.8.8.8",
+      "dest_port": 53,
+      "length": 78,
+      "tcp_flags": null,
+      "info": "Standard query 0x1a4b A api.netscope.local"
+    },
+    {
+      "id": 22,
+      "frame_number": 2,
+      "timestamp": 0.018,
+      "protocol": "DNS",
+      "source_ip": "8.8.8.8",
+      "source_port": 53,
+      "dest_ip": "192.168.1.10",
+      "dest_port": 53100,
+      "length": 94,
+      "tcp_flags": null,
+      "info": "Standard query response 0x1a4b A api.netscope.local A 93.184.216.34"
+    },
+    {
+      "id": 23,
+      "frame_number": 3,
+      "timestamp": 0.045,
+      "protocol": "DNS",
+      "source_ip": "192.168.1.12",
+      "source_port": 53101,
+      "dest_ip": "8.8.8.8",
+      "dest_port": 53,
+      "length": 81,
+      "tcp_flags": null,
+      "info": "Standard query 0x2b11 A telemetry.example.org"
+    },
+    {
+      "id": 24,
+      "frame_number": 4,
+      "timestamp": 0.11,
+      "protocol": "TCP",
+      "source_ip": "192.168.1.10",
+      "source_port": 54210,
+      "dest_ip": "93.184.216.34",
+      "dest_port": 80,
+      "length": 54,
+      "tcp_flags": "SYN",
+      "info": "54210 → 80 [SYN] Seq=0 Win=64240 Len=0"
+    },
+    {
+      "id": 25,
+      "frame_number": 5,
+      "timestamp": 0.14,
+      "protocol": "TCP",
+      "source_ip": "93.184.216.34",
+      "source_port": 80,
+      "dest_ip": "192.168.1.10",
+      "dest_port": 54210,
+      "length": 54,
+      "tcp_flags": "SYN, ACK",
+      "info": "80 → 54210 [SYN, ACK] Seq=0 Ack=1 Win=64240 Len=0"
+    },
+    {
+      "id": 26,
+      "frame_number": 6,
+      "timestamp": 0.145,
+      "protocol": "TCP",
+      "source_ip": "192.168.1.10",
+      "source_port": 54210,
+      "dest_ip": "93.184.216.34",
+      "dest_port": 80,
+      "length": 54,
+      "tcp_flags": "ACK",
+      "info": "54210 → 80 [ACK] Seq=1 Ack=1 Win=64240 Len=0"
+    },
+    {
+      "id": 27,
+      "frame_number": 7,
+      "timestamp": 0.15,
+      "protocol": "HTTP",
+      "source_ip": "192.168.1.10",
+      "source_port": 54210,
+      "dest_ip": "93.184.216.34",
+      "dest_port": 80,
+      "length": 143,
+      "tcp_flags": "ACK, PSH",
+      "info": "GET /api/v1/health HTTP/1.1"
+    },
+    {
+      "id": 28,
+      "frame_number": 8,
+      "timestamp": 0.195,
+      "protocol": "HTTP",
+      "source_ip": "93.184.216.34",
+      "source_port": 80,
+      "dest_ip": "192.168.1.10",
+      "dest_port": 54210,
+      "length": 94,
+      "tcp_flags": "ACK, PSH",
+      "info": "[TCP ACKed unseen segment] HTTP/1.1 200 OK"
+    },
+    {
+      "id": 29,
+      "frame_number": 9,
+      "timestamp": 0.21,
+      "protocol": "TCP",
+      "source_ip": "192.168.1.10",
+      "source_port": 54210,
+      "dest_ip": "93.184.216.34",
+      "dest_port": 80,
+      "length": 54,
+      "tcp_flags": "ACK, FIN",
+      "info": "[TCP Previous segment not captured] 54210 → 80 [FIN, ACK] Seq=91 Ack=41 Win=64240 Len=0"
+    },
+    {
+      "id": 30,
+      "frame_number": 10,
+      "timestamp": 0.45,
+      "protocol": "TCP",
+      "source_ip": "192.168.1.14",
+      "source_port": 55012,
+      "dest_ip": "1.1.1.1",
+      "dest_port": 443,
+      "length": 54,
+      "tcp_flags": "SYN",
+      "info": "55012 → 443 [SYN] Seq=0 Win=64240 Len=0"
+    },
+    {
+      "id": 31,
+      "frame_number": 11,
+      "timestamp": 0.48,
+      "protocol": "TCP",
+      "source_ip": "1.1.1.1",
+      "source_port": 443,
+      "dest_ip": "192.168.1.14",
+      "dest_port": 55012,
+      "length": 54,
+      "tcp_flags": "SYN, ACK",
+      "info": "443 → 55012 [SYN, ACK] Seq=0 Ack=1 Win=64240 Len=0"
+    },
+    {
+      "id": 32,
+      "frame_number": 12,
+      "timestamp": 0.6,
+      "protocol": "TCP",
+      "source_ip": "192.168.1.50",
+      "source_port": 41001,
+      "dest_ip": "192.168.1.10",
+      "dest_port": 22,
+      "length": 54,
+      "tcp_flags": "SYN",
+      "info": "41001 → 22 [SYN] Seq=0 Win=64240 Len=0"
+    },
+    {
+      "id": 33,
+      "frame_number": 13,
+      "timestamp": 0.62,
+      "protocol": "TCP",
+      "source_ip": "192.168.1.50",
+      "source_port": 41002,
+      "dest_ip": "192.168.1.10",
+      "dest_port": 23,
+      "length": 54,
+      "tcp_flags": "SYN",
+      "info": "41002 → 23 [SYN] Seq=0 Win=64240 Len=0"
+    },
+    {
+      "id": 34,
+      "frame_number": 14,
+      "timestamp": 0.64,
+      "protocol": "TCP",
+      "source_ip": "192.168.1.50",
+      "source_port": 41003,
+      "dest_ip": "192.168.1.10",
+      "dest_port": 80,
+      "length": 54,
+      "tcp_flags": "SYN",
+      "info": "41003 → 80 [SYN] Seq=0 Win=64240 Len=0"
+    },
+    {
+      "id": 35,
+      "frame_number": 15,
+      "timestamp": 0.66,
+      "protocol": "TCP",
+      "source_ip": "192.168.1.50",
+      "source_port": 41004,
+      "dest_ip": "192.168.1.10",
+      "dest_port": 443,
+      "length": 54,
+      "tcp_flags": "SYN",
+      "info": "41004 → 443 [SYN] Seq=0 Win=64240 Len=0"
+    },
+    {
+      "id": 36,
+      "frame_number": 16,
+      "timestamp": 0.68,
+      "protocol": "TCP",
+      "source_ip": "192.168.1.50",
+      "source_port": 41005,
+      "dest_ip": "192.168.1.10",
+      "dest_port": 445,
+      "length": 54,
+      "tcp_flags": "SYN",
+      "info": "41005 → 445 [SYN] Seq=0 Win=64240 Len=0"
+    },
+    {
+      "id": 37,
+      "frame_number": 17,
+      "timestamp": 0.7,
+      "protocol": "TCP",
+      "source_ip": "192.168.1.50",
+      "source_port": 41006,
+      "dest_ip": "192.168.1.10",
+      "dest_port": 3389,
+      "length": 54,
+      "tcp_flags": "SYN",
+      "info": "41006 → 3389 [SYN] Seq=0 Win=64240 Len=0"
+    },
+    {
+      "id": 38,
+      "frame_number": 18,
+      "timestamp": 0.72,
+      "protocol": "TCP",
+      "source_ip": "192.168.1.50",
+      "source_port": 41007,
+      "dest_ip": "192.168.1.10",
+      "dest_port": 4444,
+      "length": 54,
+      "tcp_flags": "SYN",
+      "info": "41007 → 4444 [SYN] Seq=0 Win=64240 Len=0"
+    },
+    {
+      "id": 39,
+      "frame_number": 19,
+      "timestamp": 0.74,
+      "protocol": "TCP",
+      "source_ip": "192.168.1.10",
+      "source_port": 4444,
+      "dest_ip": "192.168.1.50",
+      "dest_port": 41007,
+      "length": 54,
+      "tcp_flags": "ACK, RST",
+      "info": "4444 → 41007 [RST, ACK] Seq=1 Ack=1 Win=64240 Len=0"
+    },
+    {
+      "id": 40,
+      "frame_number": 20,
+      "timestamp": 0.76,
+      "protocol": "TCP",
+      "source_ip": "192.168.1.50",
+      "source_port": 41008,
+      "dest_ip": "192.168.1.10",
+      "dest_port": 8080,
+      "length": 54,
+      "tcp_flags": "SYN",
+      "info": "41008 → 8080 [SYN] Seq=0 Win=64240 Len=0"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "mode": "offline",
+  "checks": [
+    {
+      "name": "Offline dashboard shows API Offline + Backend Offline + Backend Disconnected",
+      "ok": true,
+      "detail": "metrics=-- | -- | -- | Offline"
+    },
+    {
+      "name": "Offline metrics show \"--\" instead of fake values",
+      "ok": true,
+      "detail": "--,--,--,Offline"
+    }
+  ],
+  "pageErrors": [],
+  "appErrors": [],
+  "netErrors": [
+    "Failed to load resource: net::ERR_CONNECTION_REFUSED"
+  ]
+}

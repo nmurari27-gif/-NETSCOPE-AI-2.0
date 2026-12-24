@@ -1,0 +1,25 @@
+================================================================================
+NETSCOPE AI 2.0 — SECURITY AUDIT REPORT
+================================================================================
+Title:           On-Demand Investigation Audit (12/24/2026)
+Report ID:       rep-f95b9b68
+Category:        Investigation Summary
+Generated At:    Thu, 24 Dec 2026 14:01:05 GMT
+Author:          admin@netscope.local
+Severity Rating: LOW
+Findings Count:  15
+Target Scope:    live_Adapter_for_loopback_traffic_capture_140059.pcapng
+
+EXECUTIVE SUMMARY:
+--------------------------------------------------------------------------------
+Fresh investigation snapshot consolidating 10 scan job(s) and stored capture live_Adapter_for_loopback_traffic_capture_140059.pcapng (35 packets, 1 findings).
+
+TECHNICAL AUDIT DETAILS:
+--------------------------------------------------------------------------------
+Scan Jobs Recorded: 10
+Active Capture: live_Adapter_for_loopback_traffic_capture_140059.pcapng (35 packets, severity LOW)
+API Health: ONLINE
+Timestamp: 2026-12-24T14:01:05.306Z
+
+© 2026 NETSCOPE AI. All rights reserved.
+================================================================================

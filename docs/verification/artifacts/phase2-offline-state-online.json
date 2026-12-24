@@ -1,0 +1,13 @@
+{
+  "mode": "online",
+  "checks": [
+    {
+      "name": "Online dashboard reflects real backend health after recovery",
+      "ok": true,
+      "detail": "metrics=0 B | 0 | 0 | Operational"
+    }
+  ],
+  "pageErrors": [],
+  "appErrors": [],
+  "netErrors": []
+}

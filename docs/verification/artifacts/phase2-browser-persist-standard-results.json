@@ -1,0 +1,87 @@
+{
+  "results": [
+    {
+      "step": "Session and stored captures survive backend restart",
+      "ok": true,
+      "detail": "latest capture=35 packets, total captures=4"
+    },
+    {
+      "step": "Scan history survives backend restart",
+      "ok": true,
+      "detail": "10 scan jobs"
+    },
+    {
+      "step": "Chat history survives backend restart",
+      "ok": true,
+      "detail": "11 bubbles restored from SQLite"
+    },
+    {
+      "step": "Saved generated report survives backend restart",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "Clear All Packets deletes captures but preserves scans, chats, and user",
+      "ok": true,
+      "detail": "Cleared 95 packet(s) across 4 capture(s)."
+    },
+    {
+      "step": "Reports handle empty capture dataset correctly",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "Admin can create a fresh capture after Clear All",
+      "ok": true,
+      "detail": "captures=1"
+    },
+    {
+      "step": "Standard user registration with invite code works via UI",
+      "ok": true,
+      "detail": "analyst@netscope.local"
+    },
+    {
+      "step": "Standard user UI blocks live capture and interface enumeration",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "Standard user can run authorized host scan",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "Standard user can analyze capture files",
+      "ok": true,
+      "detail": "20 packets"
+    },
+    {
+      "step": "Standard user can chat with grounded capture context",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "Standard user dashboard shows only own persisted data",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "Standard user can generate reports from own data",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "Standard user Clear All does not delete other users' captures",
+      "ok": true,
+      "detail": "admin captures still=1"
+    },
+    {
+      "step": "Standard user logout works",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "pageErrors": [],
+  "appErrors": [],
+  "networkResourceErrors": []
+}

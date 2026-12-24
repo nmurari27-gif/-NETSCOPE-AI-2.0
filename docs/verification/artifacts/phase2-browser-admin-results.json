@@ -1,0 +1,218 @@
+{
+  "results": [
+    {
+      "step": "Dashboard loads and shows real backend connectivity",
+      "ok": true,
+      "detail": "API Connected + System Online"
+    },
+    {
+      "step": "Notifications popover opens and closes",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "Health refresh button works",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "Admin sign-in via UI works",
+      "ok": true,
+      "detail": "admin@netscope.local"
+    },
+    {
+      "step": "Dashboard shows real stored capture + scan data after login",
+      "ok": true,
+      "detail": "20 packets from seeded real TShark capture"
+    },
+    {
+      "step": "Global search filters dashboard scan table",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "Dashboard scan modal validates ports and Cancel closes it",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "Dashboard scan -> Network Monitor polling shows real open port 8000",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "Navigation to Upload Capture works and stored packets load",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "Load Sample Capture works through TShark",
+      "ok": true,
+      "detail": "20 packets"
+    },
+    {
+      "step": "Export JSON downloads real capture analysis",
+      "ok": true,
+      "detail": "engine=tshark, packets=20"
+    },
+    {
+      "step": "Protocol filter pill filters stored packets (DNS=3)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "Global search filters stored packets",
+      "ok": true,
+      "detail": "api.netscope.local matches 3 frames"
+    },
+    {
+      "step": "PCAPNG upload works through UI and TShark",
+      "ok": true,
+      "detail": "20 packets persisted and displayed"
+    },
+    {
+      "step": "Invalid file extension shows understandable error",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "Invalid PCAP content rejected with understandable error",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "Network Monitor loads stored packets into table",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "Packet row click opens Packet Inspection Details",
+      "ok": true,
+      "detail": "protocol=DNS"
+    },
+    {
+      "step": "Explain packet with AI assistant returns grounded answer",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "AI chat chip returns grounded TCP/UDP counts",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "Chat conversation state persists after page refresh",
+      "ok": true,
+      "detail": "11 -> 11 bubbles"
+    },
+    {
+      "step": "Live packet capture starts and stops via UI",
+      "ok": true,
+      "detail": "Capture stopped: 35 packets (5.1 KB) persisted to SQLite."
+    },
+    {
+      "step": "Live captured packets are displayed in the UI",
+      "ok": true,
+      "detail": "25 rows on first page"
+    },
+    {
+      "step": "Network Monitor host scan returns real open port 8000",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "Clear All confirmation dialog opens and Cancel is safe",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "Reports compile real scan + capture data from backend",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "Report category filter works",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "Report generation and download work",
+      "ok": true,
+      "detail": "file=NETSCOPE-rep-f95b9b68-Investigation_Summary.txt"
+    },
+    {
+      "step": "Generated report persists across page switch and reload",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "General settings save and restore across reload",
+      "ok": true,
+      "detail": "defaultScanTimeout=0.7"
+    },
+    {
+      "step": "API base URL rejects untrusted host and saves valid loopback URL",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "Notification preference toggles save",
+      "ok": true,
+      "detail": "soundAlerts=true"
+    },
+    {
+      "step": "Appearance settings apply to app shell",
+      "ok": true,
+      "detail": "{\"density\":\"compact\",\"contrast\":\"false\"}"
+    },
+    {
+      "step": "Advanced System diagnostics show real health data",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "Reset to Defaults restores original appearance and settings",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "About page shows real API status and working docs link",
+      "ok": true,
+      "detail": "http://127.0.0.1:8000/docs"
+    },
+    {
+      "step": "Mobile menu opens and navigates",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "Logout clears session and returns to guest mode",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "pageErrors": [],
+  "appErrors": [],
+  "networkResourceErrors": [
+    "Failed to load resource: the server responded with a status of 400 (Bad Request)"
+  ],
+  "failedRequests": [
+    "GET http://127.0.0.1:8000/ :: net::ERR_ABORTED",
+    "GET http://127.0.0.1:8000/captures/8edca750896e4202bea7b890cb0252a5/packets?page=1&page_size=25&order=asc :: net::ERR_ABORTED",
+    "GET http://127.0.0.1:8000/captures/status :: net::ERR_ABORTED",
+    "GET http://127.0.0.1:8000/captures/8edca750896e4202bea7b890cb0252a5/packets?page=1&page_size=25 :: net::ERR_ABORTED",
+    "GET http://127.0.0.1:8000/captures/e472260d3a214a8fb087c519de8da1e7/packets?page=1&page_size=25&order=asc :: net::ERR_ABORTED",
+    "GET http://127.0.0.1:8000/ :: net::ERR_ABORTED",
+    "GET http://127.0.0.1:8000/auth/me :: net::ERR_ABORTED",
+    "GET http://127.0.0.1:8000/scan/history :: net::ERR_ABORTED",
+    "GET http://127.0.0.1:8000/scan/history :: net::ERR_ABORTED",
+    "GET http://127.0.0.1:8000/scan/history :: net::ERR_ABORTED",
+    "GET http://127.0.0.1:8000/ :: net::ERR_ABORTED",
+    "GET http://127.0.0.1:8000/auth/me :: net::ERR_ABORTED",
+    "GET http://127.0.0.1:8000/captures/interfaces :: net::ERR_ABORTED",
+    "GET http://127.0.0.1:8000/ :: net::ERR_ABORTED",
+    "GET http://127.0.0.1:8000/auth/me :: net::ERR_ABORTED",
+    "GET http://127.0.0.1:8000/scan/history :: net::ERR_ABORTED",
+    "GET http://127.0.0.1:8000/captures/fd3687fcd4a84a0ea1fda1cb401af466/packets?page=1&page_size=25&order=asc :: net::ERR_ABORTED"
+  ]
+}

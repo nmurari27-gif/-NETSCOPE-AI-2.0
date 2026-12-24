@@ -1,0 +1,212 @@
+[
+  {
+    "check": "Admin token is valid and HMAC-SHA256",
+    "ok": true,
+    "detail": "alg=HS256"
+  },
+  {
+    "check": "Standard user signup with single-use invite",
+    "ok": true,
+    "detail": "status=201"
+  },
+  {
+    "check": "Standard user exists",
+    "ok": true,
+    "detail": "id=4"
+  },
+  {
+    "check": "Standard token authenticated",
+    "ok": true,
+    "detail": "status=200"
+  },
+  {
+    "check": "Invite code cannot be reused",
+    "ok": true,
+    "detail": "status=400"
+  },
+  {
+    "check": "Invalid invite code rejected",
+    "ok": true,
+    "detail": "status=400"
+  },
+  {
+    "check": "Forged is_admin JWT claim does not grant admin (DB role checked)",
+    "ok": true,
+    "detail": "me=200, invite-codes=403"
+  },
+  {
+    "check": "Missing token rejected on /auth/me",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "Missing token rejected on admin endpoint",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "Tampered admin token rejected",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "Token signed with wrong secret rejected",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "Expired token rejected",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "alg=none token rejected",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "X-Admin-Secret header does not bypass admin auth",
+    "ok": true,
+    "detail": "status=403"
+  },
+  {
+    "check": "Standard user gets 403 on GET /captures/interfaces",
+    "ok": true,
+    "detail": "status=403"
+  },
+  {
+    "check": "Standard user gets 403 on GET /captures/live/status",
+    "ok": true,
+    "detail": "status=403"
+  },
+  {
+    "check": "Standard user gets 403 on POST /captures/live/start",
+    "ok": true,
+    "detail": "status=403"
+  },
+  {
+    "check": "Standard user gets 403 on GET /auth/invite-codes",
+    "ok": true,
+    "detail": "status=403"
+  },
+  {
+    "check": "Standard user cannot read another user's capture summary",
+    "ok": true,
+    "detail": "status=403"
+  },
+  {
+    "check": "Standard user cannot read another user's packets",
+    "ok": true,
+    "detail": "status=403"
+  },
+  {
+    "check": "Standard user cannot delete another user's capture",
+    "ok": true,
+    "detail": "status=403"
+  },
+  {
+    "check": "Standard user cannot chat over another user's capture",
+    "ok": true,
+    "detail": "status=403"
+  },
+  {
+    "check": "Standard user cannot read another user's chat history",
+    "ok": true,
+    "detail": "status=403"
+  },
+  {
+    "check": "Standard user can analyze sample capture",
+    "ok": true,
+    "detail": "status=200"
+  },
+  {
+    "check": "Owner can read own capture",
+    "ok": true,
+    "detail": "status=200"
+  },
+  {
+    "check": "Admin can read any capture (authorized role)",
+    "ok": true,
+    "detail": "status=200"
+  },
+  {
+    "check": "Packet search SQL-injection string is safely parameterized",
+    "ok": true,
+    "detail": "status=200, filtered=0"
+  },
+  {
+    "check": "Capture ID injection attempt returns 404",
+    "ok": true,
+    "detail": "status=404"
+  },
+  {
+    "check": "Standard user can delete own capture",
+    "ok": true,
+    "detail": "status=200"
+  },
+  {
+    "check": "Scanner rejects shell-injection target",
+    "ok": true,
+    "detail": "status=400"
+  },
+  {
+    "check": "Scanner rejects out-of-scope public IP",
+    "ok": true,
+    "detail": "status=403"
+  },
+  {
+    "check": "Scanner rejects overly broad CIDR",
+    "ok": true,
+    "detail": "status=400"
+  },
+  {
+    "check": "Scanner rejects invalid port number",
+    "ok": true,
+    "detail": "status=400"
+  },
+  {
+    "check": "Live capture rejects injected target filter",
+    "ok": true,
+    "detail": "status=400"
+  },
+  {
+    "check": "CORS denies unknown origin and allows configured frontend origin",
+    "ok": true,
+    "detail": "evil_acah=False, good=http://127.0.0.1:5173"
+  },
+  {
+    "check": "All stored passwords use Argon2id",
+    "ok": true,
+    "detail": "users=4"
+  },
+  {
+    "check": "No plaintext passwords stored in users table",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "JWT secret is not stored in the database",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "Backend config refuses weak JWT/admin secrets",
+    "ok": true,
+    "detail": "returncode=1"
+  },
+  {
+    "check": "Backend config refuses identical JWT and admin secrets",
+    "ok": true,
+    "detail": "returncode=1"
+  },
+  {
+    "check": "Login rate limiting active (429 observed during repeated UI logins)",
+    "ok": true,
+    "detail": "LOGIN_RATE_LIMIT=5/5minutes"
+  },
+  {
+    "check": "Issued JWT contains finite expiry and subject",
+    "ok": true,
+    "detail": "expires_in_sec=3595"
+  }
+]
