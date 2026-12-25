@@ -1,6 +1,6 @@
 import re
 from datetime import datetime
-from typing import Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 EMAIL_REGEX = re.compile(r"^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$")
@@ -409,3 +409,101 @@ class ClearCapturesResponse(BaseModel):
     deleted_captures: int
     deleted_packets: int
     message: str
+
+
+# ==============================================================================
+# Deterministic Investigation Engine Schemas (Phase 2C.1)
+# ==============================================================================
+
+InvestigationStatus = Literal[
+    "created",
+    "collecting_evidence",
+    "analyzing",
+    "findings_available",
+    "completed",
+    "failed",
+]
+
+InvestigationSeverity = Literal["INFORMATIONAL", "LOW", "MEDIUM", "HIGH", "CRITICAL"]
+
+
+class InvestigationCreateRequest(BaseModel):
+    title: Optional[str] = Field(default=None, max_length=255)
+    capture_id: Optional[str] = Field(default=None, max_length=36)
+    scan_id: Optional[str] = Field(default=None, max_length=36)
+
+    @field_validator("title")
+    @classmethod
+    def normalize_title(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        clean = " ".join(v.split()).strip()
+        return clean[:255] if clean else None
+
+    @field_validator("capture_id", "scan_id")
+    @classmethod
+    def normalize_reference(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        clean = v.strip()
+        return clean or None
+
+
+class InvestigationFindingResponse(BaseModel):
+    finding_id: str
+    rule_id: str
+    title: str
+    description: str
+    severity: InvestigationSeverity
+    supporting_evidence_ids: List[str] = []
+    detection_method: str
+    occurred_at: Optional[datetime] = None
+    confidence: str
+    limitations: str
+    recommended_action: str
+
+
+class InvestigationEventResponse(BaseModel):
+    status: str
+    message: Optional[str] = None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class InvestigationEvidenceMeta(BaseModel):
+    evidence_id: str
+    source_type: str
+    source_id: str
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class InvestigationEvidenceDetail(InvestigationEvidenceMeta):
+    payload: Dict[str, Any] = {}
+
+
+class InvestigationSummaryResponse(BaseModel):
+    id: str
+    title: str
+    status: InvestigationStatus
+    capture_id: Optional[str] = None
+    scan_id: Optional[str] = None
+    error_message: Optional[str] = None
+    findings_count: int = 0
+    severity_counts: Dict[str, int] = {}
+    highest_severity: Optional[InvestigationSeverity] = None
+    evidence_count: int = 0
+    packets_analyzed: int = 0
+    packets_total: int = 0
+    limitations: List[str] = []
+    created_at: datetime
+    updated_at: datetime
+    completed_at: Optional[datetime] = None
+
+
+class InvestigationDetailResponse(InvestigationSummaryResponse):
+    findings: List[InvestigationFindingResponse] = []
+    events: List[InvestigationEventResponse] = []
+    evidence: List[InvestigationEvidenceMeta] = []

@@ -404,6 +404,79 @@ export interface ClearCapturesResponse {
   message: string;
 }
 
+// Deterministic Investigation Engine Models (Phase 2C.1)
+export type InvestigationStatus =
+  | 'created'
+  | 'collecting_evidence'
+  | 'analyzing'
+  | 'findings_available'
+  | 'completed'
+  | 'failed';
+
+export type InvestigationSeverity = 'INFORMATIONAL' | 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+
+export interface InvestigationCreateRequest {
+  title?: string;
+  capture_id?: string;
+  scan_id?: string;
+}
+
+export interface InvestigationFinding {
+  finding_id: string;
+  rule_id: string;
+  title: string;
+  description: string;
+  severity: InvestigationSeverity;
+  supporting_evidence_ids: string[];
+  detection_method: string;
+  occurred_at?: string | null;
+  confidence: string;
+  limitations: string;
+  recommended_action: string;
+}
+
+export interface InvestigationEvent {
+  status: string;
+  message?: string | null;
+  created_at: string;
+}
+
+export interface InvestigationEvidenceMeta {
+  evidence_id: string;
+  source_type: string;
+  source_id: string;
+  created_at: string;
+}
+
+export interface InvestigationEvidenceDetail extends InvestigationEvidenceMeta {
+  payload: Record<string, unknown>;
+}
+
+export interface InvestigationSummary {
+  id: string;
+  title: string;
+  status: InvestigationStatus;
+  capture_id?: string | null;
+  scan_id?: string | null;
+  error_message?: string | null;
+  findings_count: number;
+  severity_counts: Record<string, number>;
+  highest_severity?: InvestigationSeverity | null;
+  evidence_count: number;
+  packets_analyzed: number;
+  packets_total: number;
+  limitations: string[];
+  created_at: string;
+  updated_at: string;
+  completed_at?: string | null;
+}
+
+export interface InvestigationDetail extends InvestigationSummary {
+  findings: InvestigationFinding[];
+  events: InvestigationEvent[];
+  evidence: InvestigationEvidenceMeta[];
+}
+
 // Helper utilities shared across modules
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';

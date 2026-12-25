@@ -28,6 +28,7 @@ os.environ["SIGNUP_RATE_LIMIT"] = "1000/1minute"
 os.environ["CHAT_RATE_LIMIT"] = "1000/1minute"
 os.environ["SCAN_RATE_LIMIT"] = "1000/1minute"
 os.environ["CAPTURE_RATE_LIMIT"] = "1000/1minute"
+os.environ["INVESTIGATION_RATE_LIMIT"] = "1000/1minute"
 os.environ["ANTHROPIC_API_KEY"] = ""
 os.environ["SCAN_ALLOWED_CIDRS"] = "127.0.0.1/32,::1/128"
 # Keep test state out of the normal development database.

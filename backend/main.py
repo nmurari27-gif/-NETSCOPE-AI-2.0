@@ -9,6 +9,7 @@ from capture import router as capture_router, stop_all_live_captures
 from chatbot import router as chatbot_router
 from config import settings
 from database import init_db
+from investigations import router as investigations_router
 from scanner import router as scanner_router
 
 
@@ -52,6 +53,7 @@ app.include_router(auth_router)
 app.include_router(scanner_router)
 app.include_router(chatbot_router)
 app.include_router(capture_router)
+app.include_router(investigations_router)
 
 
 @app.get("/", tags=["health"])

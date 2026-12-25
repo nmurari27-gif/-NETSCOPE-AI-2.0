@@ -108,6 +108,7 @@ class Settings(BaseSettings):
     CHAT_RATE_LIMIT: str = "20/1minute"
     SCAN_RATE_LIMIT: str = "10/5minutes"
     CAPTURE_RATE_LIMIT: str = "15/5minutes"
+    INVESTIGATION_RATE_LIMIT: str = "20/5minutes"
 
     # Network Scanner Limits & Authorized Scope Allowlist
     SCAN_TIMEOUT_SECONDS: float = 1.5
@@ -126,6 +127,14 @@ class Settings(BaseSettings):
     CAPTURE_MAX_FILE_SIZE_MB: int = 100
     CAPTURE_ANALYSIS_TIMEOUT_SECONDS: float = 30.0
     SAMPLE_CAPTURE_PATH: Optional[str] = None
+
+    # Deterministic Investigation Engine Limits (Phase 2C.1)
+    INVESTIGATION_MAX_PACKETS: int = Field(default=1000, ge=10, le=10000)
+    INVESTIGATION_MAX_SCAN_RESULTS: int = Field(default=1000, ge=10, le=5000)
+    INVESTIGATION_PACKAGE_MAX_PACKETS: int = Field(default=50, ge=0, le=500)
+    INVESTIGATION_PACKAGE_MAX_SCAN_RESULTS: int = Field(default=50, ge=0, le=500)
+    INVESTIGATION_PACKAGE_MAX_FINDINGS: int = Field(default=100, ge=1, le=500)
+    INVESTIGATION_PACKAGE_MAX_CHARS: int = Field(default=60000, ge=2000, le=500000)
 
     # CORS Settings (Default is empty list to prevent credentialed reflection)
     CORS_ORIGINS: Union[List[str], str] = []

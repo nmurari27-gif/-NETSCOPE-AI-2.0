@@ -5,6 +5,7 @@ import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useCapture } from '../context/CaptureContext';
 import { useNotifications } from '../context/NotificationContext';
+import { InvestigationPanel } from '../components/InvestigationPanel';
 
 interface ReportsProps {
   apiOnline: boolean;
@@ -522,6 +523,8 @@ ${report.details}
           </div>
         </div>
       </div>
+
+      <InvestigationPanel apiOnline={apiOnline} captures={captures} />
     </>
   );
 };

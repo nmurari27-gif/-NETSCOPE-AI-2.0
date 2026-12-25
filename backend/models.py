@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from typing import List, Optional
 from uuid import uuid4
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from database import Base
@@ -179,4 +179,120 @@ class AuditLog(Base):
     user_agent: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=lambda: datetime.now(timezone.utc), nullable=False, index=True
+    )
+
+
+# ==============================================================================
+# Deterministic Investigation Engine (Phase 2C.1)
+# New tables only; existing user, capture, packet and scan tables are unchanged.
+# ==============================================================================
+
+class Investigation(Base):
+    __tablename__ = "investigations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: uuid4().hex)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id"), index=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="created", index=True, nullable=False)
+    capture_id: Mapped[Optional[str]] = mapped_column(String(36), index=True, nullable=True)
+    scan_id: Mapped[Optional[str]] = mapped_column(String(36), index=True, nullable=True)
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    summary_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(timezone.utc), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(timezone.utc), nullable=False
+    )
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+    evidence_records: Mapped[List["InvestigationEvidence"]] = relationship(
+        "InvestigationEvidence",
+        back_populates="investigation",
+        cascade="all, delete-orphan",
+        order_by="InvestigationEvidence.id",
+    )
+    findings: Mapped[List["InvestigationFinding"]] = relationship(
+        "InvestigationFinding",
+        back_populates="investigation",
+        cascade="all, delete-orphan",
+        order_by="InvestigationFinding.id",
+    )
+    events: Mapped[List["InvestigationEvent"]] = relationship(
+        "InvestigationEvent",
+        back_populates="investigation",
+        cascade="all, delete-orphan",
+        order_by="InvestigationEvent.id",
+    )
+
+
+class InvestigationEvidence(Base):
+    __tablename__ = "investigation_evidence"
+    __table_args__ = (
+        UniqueConstraint("investigation_id", "evidence_id", name="uq_investigation_evidence_ref"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    investigation_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("investigations.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    evidence_id: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
+    source_type: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    source_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False)
+    observed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(timezone.utc), nullable=False
+    )
+
+    investigation: Mapped["Investigation"] = relationship(
+        "Investigation", back_populates="evidence_records"
+    )
+
+
+class InvestigationFinding(Base):
+    __tablename__ = "investigation_findings"
+    __table_args__ = (
+        UniqueConstraint("investigation_id", "finding_id", name="uq_investigation_finding_ref"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    investigation_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("investigations.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    finding_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    rule_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    severity: Mapped[str] = mapped_column(String(16), index=True, nullable=False)
+    supporting_evidence_ids_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    detection_method: Mapped[str] = mapped_column(String(128), nullable=False)
+    occurred_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    confidence: Mapped[str] = mapped_column(String(128), nullable=False)
+    limitations: Mapped[str] = mapped_column(Text, nullable=False)
+    recommended_action: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(timezone.utc), nullable=False
+    )
+
+    investigation: Mapped["Investigation"] = relationship(
+        "Investigation", back_populates="findings"
+    )
+
+
+class InvestigationEvent(Base):
+    __tablename__ = "investigation_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    investigation_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("investigations.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    status: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(timezone.utc), nullable=False
+    )
+
+    investigation: Mapped["Investigation"] = relationship(
+        "Investigation", back_populates="events"
     )

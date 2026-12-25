@@ -6,6 +6,86 @@ import { ErrorBoundary } from '../components/ErrorBoundary';
 
 let mockAuthenticated = false;
 
+const mockInvestigationDetail = {
+  id: 'inv-1',
+  title: 'Investigation: test.pcapng',
+  status: 'completed',
+  capture_id: 'cap-1',
+  scan_id: null,
+  error_message: null,
+  findings_count: 1,
+  severity_counts: { INFORMATIONAL: 0, LOW: 0, MEDIUM: 1, HIGH: 0, CRITICAL: 0 },
+  highest_severity: 'MEDIUM',
+  evidence_count: 2,
+  packets_analyzed: 1,
+  packets_total: 1,
+  limitations: ['No scanner job was selected for this investigation.'],
+  created_at: '2026-12-20T10:00:00Z',
+  updated_at: '2026-12-20T10:00:02Z',
+  completed_at: '2026-12-20T10:00:02Z',
+  findings: [
+    {
+      finding_id: 'FND-001',
+      rule_id: 'NS-R002',
+      title: 'Traffic to High-Risk Port 23 (Telnet (Cleartext Remote Access))',
+      description: 'Observed 1 packet(s) targeting destination port 23.',
+      severity: 'MEDIUM',
+      supporting_evidence_ids: ['capture:cap-1', 'packet:cap-1:1'],
+      detection_method: 'packet-field rule: destination port 23 matched configured high-risk port list',
+      occurred_at: null,
+      confidence: 'Medium - port-number indicator only',
+      limitations: 'Port mapping is not proof of compromise or malicious use.',
+      recommended_action: 'Verify that the service on this port is expected and authorized.',
+    },
+  ],
+  events: [
+    { status: 'created', message: 'Investigation record created.', created_at: '2026-12-20T10:00:00Z' },
+    {
+      status: 'collecting_evidence',
+      message: 'Collecting local evidence from stored records.',
+      created_at: '2026-12-20T10:00:00Z',
+    },
+    {
+      status: 'analyzing',
+      message: 'Collected 2 evidence record(s); evaluating deterministic detection rules.',
+      created_at: '2026-12-20T10:00:01Z',
+    },
+    {
+      status: 'findings_available',
+      message: 'Findings available: 1 finding(s) from 2 evidence record(s).',
+      created_at: '2026-12-20T10:00:01Z',
+    },
+    {
+      status: 'completed',
+      message: 'Investigation completed locally without any cloud AI provider.',
+      created_at: '2026-12-20T10:00:02Z',
+    },
+  ],
+  evidence: [
+    { evidence_id: 'capture:cap-1', source_type: 'capture', source_id: 'cap-1', created_at: '2026-12-20T10:00:01Z' },
+    { evidence_id: 'packet:cap-1:1', source_type: 'packet', source_id: 'cap-1:1', created_at: '2026-12-20T10:00:01Z' },
+  ],
+};
+
+const mockInvestigationSummary = {
+  id: mockInvestigationDetail.id,
+  title: mockInvestigationDetail.title,
+  status: mockInvestigationDetail.status,
+  capture_id: mockInvestigationDetail.capture_id,
+  scan_id: mockInvestigationDetail.scan_id,
+  error_message: mockInvestigationDetail.error_message,
+  findings_count: mockInvestigationDetail.findings_count,
+  severity_counts: mockInvestigationDetail.severity_counts,
+  highest_severity: mockInvestigationDetail.highest_severity,
+  evidence_count: mockInvestigationDetail.evidence_count,
+  packets_analyzed: mockInvestigationDetail.packets_analyzed,
+  packets_total: mockInvestigationDetail.packets_total,
+  limitations: mockInvestigationDetail.limitations,
+  created_at: mockInvestigationDetail.created_at,
+  updated_at: mockInvestigationDetail.updated_at,
+  completed_at: mockInvestigationDetail.completed_at,
+};
+
 function mockBackendFetch(overrides?: {
   authenticated?: boolean;
   isAdmin?: boolean;
@@ -205,6 +285,46 @@ function mockBackendFetch(overrides?: {
         },
       });
     }
+    if (url.includes('/investigations')) {
+      if (url.endsWith('/package')) {
+        return jsonResponse({
+          package_version: 'netscope-investigation-package-v1',
+          consent_required_for_cloud: true,
+          cloud_transmission_requested: false,
+          findings: [],
+          evidence_digest: 'b'.repeat(64),
+        });
+      }
+      if (url.includes('/inv-1/evidence')) {
+        return jsonResponse(mockInvestigationDetail.evidence);
+      }
+      if (init?.method === 'POST') {
+        let parsed: { title?: string; capture_id?: string; scan_id?: string } = {};
+        try {
+          parsed = JSON.parse(String(init?.body ?? '{}'));
+        } catch {
+          parsed = {};
+        }
+        return jsonResponse(
+          {
+            ...mockInvestigationDetail,
+            id: 'inv-2',
+            title:
+              parsed.title ||
+              (parsed.capture_id
+                ? 'Investigation: test.pcapng'
+                : 'Investigation (no evidence sources)'),
+            capture_id: parsed.capture_id || null,
+            scan_id: parsed.scan_id || null,
+          },
+          201
+        );
+      }
+      if (url.includes('/investigations/inv-1')) {
+        return jsonResponse(mockInvestigationDetail);
+      }
+      return jsonResponse([mockInvestigationSummary]);
+    }
     if (url.includes('/captures')) {
       return jsonResponse([
         {
@@ -361,5 +481,66 @@ describe('App navigation and UI integrity', () => {
     expect(
       screen.queryByRole('region', { name: /Cloud evidence preview and consent/i })
     ).not.toBeInTheDocument();
+  });
+
+  it('runs a local investigation in Reports, shows findings, and downloads the evidence package', async () => {
+    const user = userEvent.setup();
+    const fetchSpy = mockBackendFetch({ authenticated: true });
+
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: 'Reports' }));
+    expect(await screen.findByRole('heading', { name: 'Security Reports' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Local Investigation Engine' })).toBeInTheDocument();
+    expect(await screen.findByText('Investigation: test.pcapng')).toBeInTheDocument();
+    expect(screen.getByText(/No AI provider or cloud request is used/i)).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('button', { name: 'View details for Investigation: test.pcapng' })
+    );
+    expect(await screen.findByText(/Traffic to High-Risk Port 23/i)).toBeInTheDocument();
+    expect(screen.getByText(/not proof of compromise or malicious use/i)).toBeInTheDocument();
+    expect(screen.getByText(/FND-001/i)).toBeInTheDocument();
+    expect(screen.getAllByText('Completed').length).toBeGreaterThan(0);
+
+    const createUrlSpy = vi.fn(() => 'blob:mock-url');
+    const revokeUrlSpy = vi.fn();
+    const originalCreate = URL.createObjectURL;
+    const originalRevoke = URL.revokeObjectURL;
+    const anchorClickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+    Object.defineProperty(URL, 'createObjectURL', { value: createUrlSpy, configurable: true });
+    Object.defineProperty(URL, 'revokeObjectURL', { value: revokeUrlSpy, configurable: true });
+    try {
+      await user.click(
+        screen.getByRole('button', {
+          name: 'Download evidence package for Investigation: test.pcapng',
+        })
+      );
+      await waitFor(() => {
+        expect(
+          fetchSpy.mock.calls.some(([url]) => String(url).endsWith('/investigations/inv-1/package'))
+        ).toBe(true);
+      });
+      await waitFor(() => expect(createUrlSpy).toHaveBeenCalled());
+    } finally {
+      anchorClickSpy.mockRestore();
+      Object.defineProperty(URL, 'createObjectURL', { value: originalCreate, configurable: true });
+      Object.defineProperty(URL, 'revokeObjectURL', { value: originalRevoke, configurable: true });
+    }
+
+    await user.selectOptions(screen.getByLabelText('Packet capture'), 'cap-1');
+    await user.type(screen.getByLabelText('Investigation title (optional)'), 'Evening check');
+    await user.click(screen.getByRole('button', { name: 'Run Investigation' }));
+    expect(await screen.findByRole('heading', { name: 'Evening check' })).toBeInTheDocument();
+    const postCall = fetchSpy.mock.calls.find(
+      ([url, options]) =>
+        String(url).endsWith('/investigations') && (options as RequestInit | undefined)?.method === 'POST'
+    );
+    expect(postCall).toBeTruthy();
+    expect(JSON.parse(String((postCall?.[1] as RequestInit).body))).toEqual({
+      title: 'Evening check',
+      capture_id: 'cap-1',
+    });
   });
 });

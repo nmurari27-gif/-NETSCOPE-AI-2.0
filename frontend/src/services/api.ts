@@ -25,6 +25,10 @@ import {
   LiveCaptureStartRequest,
   LiveCaptureStatusResponse,
   ClearCapturesResponse,
+  InvestigationCreateRequest,
+  InvestigationDetail,
+  InvestigationEvidenceDetail,
+  InvestigationSummary,
 } from '../types';
 
 export class ApiError extends Error {
@@ -499,6 +503,52 @@ class ApiClient {
       `/captures/${encodeURIComponent(captureId)}`,
       { method: 'DELETE' },
       15000
+    );
+  }
+
+  // Deterministic Investigation Engine (Phase 2C.1)
+  public listInvestigations(signal?: AbortSignal): Promise<InvestigationSummary[]> {
+    return this.request<InvestigationSummary[]>('/investigations', { method: 'GET', signal });
+  }
+
+  public createInvestigation(body: InvestigationCreateRequest): Promise<InvestigationDetail> {
+    return this.request<InvestigationDetail>(
+      '/investigations',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+      30000
+    );
+  }
+
+  public getInvestigation(
+    investigationId: string,
+    signal?: AbortSignal
+  ): Promise<InvestigationDetail> {
+    return this.request<InvestigationDetail>(
+      `/investigations/${encodeURIComponent(investigationId)}`,
+      { method: 'GET', signal }
+    );
+  }
+
+  public getInvestigationEvidence(
+    investigationId: string,
+    signal?: AbortSignal
+  ): Promise<InvestigationEvidenceDetail[]> {
+    return this.request<InvestigationEvidenceDetail[]>(
+      `/investigations/${encodeURIComponent(investigationId)}/evidence`,
+      { method: 'GET', signal }
+    );
+  }
+
+  public getInvestigationPackage(
+    investigationId: string,
+    signal?: AbortSignal
+  ): Promise<Record<string, unknown>> {
+    return this.request<Record<string, unknown>>(
+      `/investigations/${encodeURIComponent(investigationId)}/package`,
+      { method: 'GET', signal }
     );
   }
 
