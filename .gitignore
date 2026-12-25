@@ -2,27 +2,43 @@
 .env
 .env.*
 !.env.example
+!.env.production.example
 backend/test.env
 backend/tmp_tokens.json
 backend/tokens.json
 backend/_health.json
+
+# Database files
+backend/netscope.db
+backend/*.db
+backend/*.db-wal
+backend/*.db-shm
+
+# Packet captures (keep only the synthetic sample capture)
+*.pcap
+*.pcapng
+*.cap
+!backend/samples/sample_capture.pcap
 
 # Python
 __pycache__/
 *.pyc
 .venv/
 backend/.env
-backend/*.db
-backend/*.db-wal
-backend/*.db-shm
 backend/*.log
+
+# Build artifacts
 backend/run_validation.cmd
+
+# Backups
+backups/
 
 # Frontend
 frontend/node_modules/
 frontend/dist/
 frontend/playwright-report/
 frontend/test-results/
+frontend/tsconfig.tsbuildinfo
 
 # Editor / OS
 .DS_Store

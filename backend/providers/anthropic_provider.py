@@ -75,9 +75,23 @@ def _looks_like_quota_exhaustion(error_text: str) -> bool:
     return any(signal in lowered for signal in quota_signals)
 
 
-def _build_anthropic_error(api_error: anthropic.APIError, retry_after_seconds: Optional[float]) -> ProviderError:
+def _anthropic_error_message(exc: Exception, api_key: str) -> str:
+    message = str(exc)
+    if api_key:
+        message = message.replace(api_key, "[REDACTED]")
+    message = " ".join(message.split())
+    if len(message) > 400:
+        message = message[:400].rstrip() + " [truncated]"
+    return message
+
+
+def _build_anthropic_error(
+    api_error: anthropic.APIError,
+    retry_after_seconds: Optional[float],
+    api_key: str = "",
+) -> ProviderError:
     status_code = _status_code_from_api_error(api_error)
-    message = str(api_error)
+    message = _anthropic_error_message(api_error, api_key)
 
     if status_code == 401:
         return ProviderAuthError(message, retry_after_seconds=retry_after_seconds)
@@ -151,12 +165,12 @@ class AnthropicProvider(BaseProvider):
                 messages=request.messages,
             )
         except anthropic.APITimeoutError as exc:
-            raise ProviderTimeoutError(str(exc)) from exc
+            raise ProviderTimeoutError(_anthropic_error_message(exc, self._api_key)) from exc
         except anthropic.APIConnectionError as exc:
-            raise ProviderUnavailableError(str(exc)) from exc
+            raise ProviderUnavailableError(_anthropic_error_message(exc, self._api_key)) from exc
         except anthropic.APIError as exc:
             retry_after = _extract_retry_after_seconds_from_exception(exc)
-            raise _build_anthropic_error(exc, retry_after_seconds=retry_after) from exc
+            raise _build_anthropic_error(exc, retry_after_seconds=retry_after, api_key=self._api_key) from exc
 
         if getattr(completion, "content", None) is None:
             raise ProviderError("Malformed response from cloud AI provider")

@@ -10,7 +10,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi import Cookie
 from slowapi import Limiter
 from slowapi.util import get_remote_address
-from sqlalchemy import select
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from audit import write_audit_log
@@ -173,7 +173,8 @@ async def signup(request: Request, body: UserSignupRequest, db: AsyncSession = D
             detail="Email is already registered",
         )
 
-    # 3. Create user with Argon2id password hash
+    # 3. Create user with Argon2id password hash.
+    # Admin status comes ONLY from the invite code, never from user input.
     new_user = User(
         email=body.email.lower().strip(),
         hashed_password=hash_password(body.password),
@@ -183,10 +184,37 @@ async def signup(request: Request, body: UserSignupRequest, db: AsyncSession = D
     db.add(new_user)
     await db.flush()
 
-    # 4. Mark invite code as consumed
-    invite.is_used = True
-    invite.used_by_id = new_user.id
-    invite.used_at = datetime.now(timezone.utc)
+    # 4. Atomically mark invite code as consumed (concurrency-safe).
+    # The conditional WHERE clause ensures only one request can consume
+    # the invite, even under concurrent requests. It also re-checks
+    # expiration and is_used atomically to close any race window.
+    now_utc = datetime.now(timezone.utc)
+    now_utc_naive = now_utc.replace(tzinfo=None)
+    consume_result = await db.execute(
+        update(InviteCode)
+        .where(
+            InviteCode.code == clean_code,
+            InviteCode.is_used == False,
+            or_(
+                InviteCode.expires_at.is_(None),
+                InviteCode.expires_at >= now_utc_naive,
+            ),
+        )
+        .values(
+            is_used=True,
+            used_by_id=new_user.id,
+            used_at=now_utc,
+        )
+    )
+
+    if consume_result.rowcount == 0:
+        # The invite was already consumed or expired between the
+        # application-level check and the atomic UPDATE.
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invite code has already been consumed or has expired",
+        )
 
     await db.commit()
     await db.refresh(new_user)

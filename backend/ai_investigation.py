@@ -360,13 +360,14 @@ async def run_ai_analysis(
         run.completed_at = _utcnow()
         await db.commit()
         return "failed", run, exc.message, preview
-    except Exception as exc:  # noqa: BLE001
+    except Exception:  # noqa: BLE001
+        logger.exception("Unexpected error during AI analysis for investigation %s", investigation.id)
         run.status = "failed"
-        run.error_message = f"unexpected: {exc}"
+        run.error_message = "unexpected internal error during AI analysis"
         run.updated_at = _utcnow()
         run.completed_at = _utcnow()
         await db.commit()
-        return "failed", run, str(exc), preview
+        return "failed", run, "unexpected internal error during AI analysis", preview
 
     # Parse response.
     text = response.text or ""

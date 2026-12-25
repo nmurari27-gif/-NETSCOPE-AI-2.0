@@ -406,3 +406,54 @@ async def test_ai_consent_is_single_use(admin_client, monkeypatch):
     second = await admin_client.post(f"/investigations/{inv['id']}/ai/analyze", json={"request_digest": digest})
     assert second.status_code == 200
     assert second.json()["status"] == "consent_required"
+
+
+async def test_ai_unexpected_exception_does_not_leak_details(admin_client, monkeypatch):
+    inv = await _upload_and_investigate(admin_client)
+    import investigations
+    import providers.gemini_provider as gemini_provider_module
+
+    class _BoomModels:
+        async def generate_content(self, **_kwargs):
+            raise RuntimeError("secret-internal-path C:\\private\\key.pem leaked-token")
+
+    class _BoomAio:
+        def __init__(self):
+            self.models = _BoomModels()
+
+    class _BoomClient:
+        def __init__(self, **_kwargs):
+            self.aio = _BoomAio()
+
+    monkeypatch.setattr(gemini_provider_module.genai, "Client", _BoomClient)
+    monkeypatch.setattr(investigations.settings, "AI_PROVIDER", "gemini")
+    monkeypatch.setattr(investigations.settings, "GEMINI_API_KEY", "test-gemini-key-not-real")
+    monkeypatch.setattr(investigations.settings, "GEMINI_MODEL", "gemini-3.8-flash")
+    monkeypatch.setattr(investigations.settings, "ANTHROPIC_API_KEY", "")
+
+    preview = await admin_client.post(f"/investigations/{inv['id']}/ai/preview")
+    digest = preview.json()["preview_digest"]
+    await admin_client.post(
+        f"/investigations/{inv['id']}/ai/consent",
+        json={"approve": True, "preview_digest": digest, "provider": "gemini"},
+    )
+    analyze = await admin_client.post(f"/investigations/{inv['id']}/ai/analyze", json={"request_digest": digest})
+    assert analyze.status_code == 200
+    body = analyze.json()
+    assert body["status"] == "failed"
+    assert "leaked-token" not in (body["message"] or "")
+    assert "key.pem" not in (body["message"] or "")
+
+    runs = await admin_client.get(f"/investigations/{inv['id']}/ai/runs")
+    assert runs.status_code == 200
+    assert "leaked-token" not in (runs.json()[0]["error_message"] or "")
+
+
+def test_anthropic_error_message_redacts_api_key():
+    from providers.anthropic_provider import _anthropic_error_message
+
+    raw = "auth failed for sk-ant-test-secret-value-123456789 " + ("x" * 500)
+    sanitized = _anthropic_error_message(RuntimeError(raw), "sk-ant-test-secret-value-123456789")
+    assert "sk-ant-test-secret-value-123456789" not in sanitized
+    assert "[REDACTED]" in sanitized
+    assert sanitized.endswith("[truncated]")
