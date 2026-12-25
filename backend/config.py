@@ -72,6 +72,9 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
 
+    # AI Provider Selection
+    AI_PROVIDER: str = ""
+
     # Anthropic Claude API
     ANTHROPIC_API_KEY: str = ""
     ANTHROPIC_MODEL: str = "claude-sonnet-4-5"
@@ -227,6 +230,8 @@ class Settings(BaseSettings):
                 raise ValueError("Wildcard CORS_ORIGINS ('*') is not permitted when APP_ENV=production")
             if not self.COOKIE_SECURE:
                 raise ValueError("COOKIE_SECURE must be true when APP_ENV=production")
+        if self.AI_PROVIDER.strip().lower() not in {"", "anthropic"}:
+            raise ValueError("AI_PROVIDER must be empty or 'anthropic' in this phase")
         return self
 
     model_config = SettingsConfigDict(

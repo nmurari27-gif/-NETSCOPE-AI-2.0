@@ -264,8 +264,10 @@ def _install_fake_anthropic(monkeypatch, *, blocks=None, error=None):
         calls["init"].append(kwargs)
         return SimpleNamespace(messages=_FakeMessages())
 
+    import providers.anthropic_provider as anthropic_provider_module
+
     monkeypatch.setattr(chatbot.settings, "ANTHROPIC_API_KEY", "sk-ant-test-not-real-key")
-    monkeypatch.setattr(chatbot.anthropic, "AsyncAnthropic", _factory)
+    monkeypatch.setattr(anthropic_provider_module.anthropic, "AsyncAnthropic", _factory)
     return chatbot, calls
 
 

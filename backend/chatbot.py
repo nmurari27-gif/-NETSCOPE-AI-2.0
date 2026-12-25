@@ -4,7 +4,6 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import uuid4
 
-import anthropic
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,6 +13,17 @@ from auth import get_current_user, limiter
 from config import settings
 from database import get_db
 from models import CapturePacket, ChatMessage, ChatSession, PacketCapture, User
+from providers import registry
+from providers import (
+    AIRequest,
+    ProviderAuthError,
+    ProviderQuotaError,
+    ProviderRateLimitError,
+    ProviderTimeoutError,
+    ProviderUnavailableError,
+    ProviderError,
+    ProviderNotConfiguredError,
+)
 from schemas import (
     ChatHistoryResponse,
     ChatMessageResponse,
@@ -493,44 +503,102 @@ async def send_chat_message(
     )
     effective_system_prompt = f"{SYSTEM_PROMPT}{capture_context}"
 
-    # 5. Call Anthropic Claude API (or return grounded response from stored capture if unconfigured)
+    # 5. Call cloud AI through the provider interface (or return grounded local response)
+    try:
+        provider = registry.get_active_provider(settings)
+    except ProviderNotConfiguredError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Cloud AI configuration error: {exc.message}",
+        )
+
     reply_text = ""
-    api_key = settings.ANTHROPIC_API_KEY.strip()
-    if not api_key or api_key.startswith("sk-ant-api03-dummy"):
-        reply_text = _generate_grounded_fallback_reply(
+    cloud_configured = False
+    try:
+        if provider.provider_id() == "noop":
+            reply_text = _generate_grounded_fallback_reply(
+                user_message=body.message.strip(),
+                capture_row=capture_row,
+                summary=capture_summary,
+                selected_pkt=selected_pkt,
+                relevant_packets=relevant_packets,
+            )
+        else:
+            request = AIRequest(
+                provider=provider.provider_id(),
+                model=settings.ANTHROPIC_MODEL,
+                system_prompt=effective_system_prompt,
+                messages=anthropic_payload,
+                max_output_tokens=1500,
+            )
+            response = await provider.send_request(request, settings.ANTHROPIC_TIMEOUT_SECONDS)
+            cloud_configured = True
+            reply_text = response.text
+            if not reply_text:
+                reply_text = _generate_grounded_fallback_reply(
+                    user_message=body.message.strip(),
+                    capture_row=capture_row,
+                    summary=capture_summary,
+                    selected_pkt=selected_pkt,
+                    relevant_packets=relevant_packets,
+                )
+    except ProviderAuthError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Cloud AI authentication error: {exc.message}",
+        )
+    except ProviderRateLimitError as exc:
+        cloud_configured = True
+        retry_hint = ""
+        if exc.retry_after_seconds:
+            seconds = int(exc.retry_after_seconds)
+            if seconds < 1:
+                seconds = 1
+            retry_hint = f" Retry-after suggests waiting about {seconds} second(s) before retrying."
+        fallback = _generate_grounded_fallback_reply(
             user_message=body.message.strip(),
             capture_row=capture_row,
             summary=capture_summary,
             selected_pkt=selected_pkt,
             relevant_packets=relevant_packets,
         )
-    else:
-        try:
-            client = anthropic.AsyncAnthropic(
-                api_key=api_key,
-                timeout=settings.ANTHROPIC_TIMEOUT_SECONDS,
-            )
-            completion = await client.messages.create(
-                model=settings.ANTHROPIC_MODEL,
-                max_tokens=1500,
-                system=effective_system_prompt,
-                messages=anthropic_payload,
-            )
-            for block in completion.content:
-                if hasattr(block, "text"):
-                    reply_text += block.text
-                elif isinstance(block, dict) and "text" in block:
-                    reply_text += block["text"]
-        except anthropic.APIError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=f"Anthropic API Error: {str(exc)}",
-            )
-        except Exception as exc:
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"Unexpected error communicating with AI assistant: {str(exc)}",
-            )
+        reply_text = (
+            f"Cloud AI rate limit reached.{retry_hint} "
+            f"Local network analysis is still available.\n\n{fallback}"
+        )
+    except ProviderQuotaError as exc:
+        cloud_configured = True
+        retry_hint = ""
+        if exc.retry_after_seconds:
+            seconds = int(exc.retry_after_seconds)
+            if seconds < 1:
+                seconds = 1
+            retry_hint = f" Retry-after suggests waiting about {seconds} second(s) before retrying."
+        fallback = _generate_grounded_fallback_reply(
+            user_message=body.message.strip(),
+            capture_row=capture_row,
+            summary=capture_summary,
+            selected_pkt=selected_pkt,
+            relevant_packets=relevant_packets,
+        )
+        reply_text = (
+            f"Cloud AI quota exhausted or blocked.{retry_hint} "
+            f"This installation is not making paid calls or switching providers automatically. "
+            f"Local network analysis is still available.\n\n{fallback}"
+        )
+    except (ProviderTimeoutError, ProviderUnavailableError, ProviderError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Cloud AI provider error: Anthropic API Error: {exc.message}",
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Unexpected error communicating with AI assistant: {exc}",
+        )
+
+    if not cloud_configured:
+        reply_text = _append_cloud_not_configured_note(reply_text)
 
     # 5. Persist Assistant Reply
     assistant_msg = ChatMessage(
@@ -550,6 +618,18 @@ async def send_chat_message(
         reply=reply_text,
         message=ChatMessageResponse.model_validate(assistant_msg),
     )
+
+
+def _append_cloud_not_configured_note(reply_text: str) -> str:
+    from providers.noop_provider import NO_CLOUD_SIGNAL
+
+    note = (
+        f"\n\nCloud AI is not configured for this installation ({NO_CLOUD_SIGNAL}). "
+        "Local deterministic network analysis continues to work."
+    )
+    if not reply_text:
+        return note
+    return f"{reply_text}{note}"
 
 
 @router.get("/sessions", response_model=List[ChatSessionSummaryResponse])
