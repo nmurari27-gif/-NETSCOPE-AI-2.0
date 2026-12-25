@@ -507,3 +507,77 @@ class InvestigationDetailResponse(InvestigationSummaryResponse):
     findings: List[InvestigationFindingResponse] = []
     events: List[InvestigationEventResponse] = []
     evidence: List[InvestigationEvidenceMeta] = []
+
+
+# =============================================================================
+# AI-Powered Investigation (Phase 2C.2)
+# =============================================================================
+
+AiInvestigationStatus = Literal["pending", "running", "completed", "failed", "unavailable"]
+
+class AiFindingResponse(BaseModel):
+    finding_id: str
+    title: str
+    description: str
+    severity: InvestigationSeverity
+    confidence: str
+    supporting_finding_ids: List[str] = []
+    supporting_evidence_ids: List[str] = []
+    reasoning: str
+    limitations: str
+    recommendations: str
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AiInvestigationSummaryResponse(BaseModel):
+    id: str
+    investigation_id: str
+    status: AiInvestigationStatus
+    provider: str
+    model: Optional[str] = None
+    preview_digest: Optional[str] = None
+    evidence_digest: Optional[str] = None
+    error_message: Optional[str] = None
+    summary: Optional[str] = None
+    findings_count: int = 0
+    created_at: datetime
+    completed_at: Optional[datetime] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AiInvestigationDetailResponse(AiInvestigationSummaryResponse):
+    findings: List[AiFindingResponse] = []
+
+
+class AiPreviewResponse(BaseModel):
+    investigation_id: str
+    provider: str
+    model: str
+    privacy_warning: str
+    preview_digest: str
+    evidence_digest: str
+    sanitized_context: str
+    max_output_tokens: int
+    notice: str
+
+
+class AiConsentRequest(BaseModel):
+    approve: bool
+    preview_digest: Optional[str] = Field(default=None, max_length=128)
+    provider: Optional[str] = Field(default=None, max_length=32)
+
+
+class AiConsentResponse(BaseModel):
+    investigation_id: str
+    provider: str
+    status: Literal["approved", "rejected"]
+    message: str
+
+
+class AiAnalyzeResponse(BaseModel):
+    status: str
+    message: Optional[str] = None
+    run: Optional[AiInvestigationDetailResponse] = None
+    preview_digest: Optional[str] = None

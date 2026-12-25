@@ -2,6 +2,10 @@
 .env
 .env.*
 !.env.example
+backend/test.env
+backend/tmp_tokens.json
+backend/tokens.json
+backend/_health.json
 
 # Python
 __pycache__/
@@ -11,6 +15,8 @@ backend/.env
 backend/*.db
 backend/*.db-wal
 backend/*.db-shm
+backend/*.log
+backend/run_validation.cmd
 
 # Frontend
 frontend/node_modules/

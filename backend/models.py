@@ -296,3 +296,66 @@ class InvestigationEvent(Base):
     investigation: Mapped["Investigation"] = relationship(
         "Investigation", back_populates="events"
     )
+
+
+# =============================================================================
+# AI-Powered Investigation (Phase 2C.2)
+# Additive tables only. Multiple AI runs are allowed per deterministic
+# investigation; no unique constraint prevents rerunning.
+# =============================================================================
+
+class AiInvestigation(Base):
+    __tablename__ = "ai_investigations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: uuid4().hex)
+    investigation_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("investigations.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id"), index=True, nullable=False)
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    model: Mapped[str] = mapped_column(String(128), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="pending", index=True, nullable=False)
+    preview_digest: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    evidence_digest: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(timezone.utc), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(timezone.utc), nullable=False
+    )
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+    findings: Mapped[List["AiFinding"]] = relationship(
+        "AiFinding",
+        back_populates="ai_investigation",
+        cascade="all, delete-orphan",
+        order_by="AiFinding.id",
+    )
+
+
+class AiFinding(Base):
+    __tablename__ = "ai_findings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ai_investigation_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("ai_investigations.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    finding_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    severity: Mapped[str] = mapped_column(String(16), index=True, nullable=False)
+    confidence: Mapped[str] = mapped_column(String(128), nullable=False)
+    supporting_finding_ids_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    supporting_evidence_ids_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    reasoning: Mapped[str] = mapped_column(Text, nullable=False)
+    limitations: Mapped[str] = mapped_column(Text, nullable=False)
+    recommendations: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(timezone.utc), nullable=False
+    )
+
+    ai_investigation: Mapped["AiInvestigation"] = relationship(
+        "AiInvestigation", back_populates="findings"
+    )

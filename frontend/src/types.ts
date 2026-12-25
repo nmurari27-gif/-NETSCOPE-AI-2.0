@@ -505,3 +505,71 @@ export function mapCaptureSeverity(sev?: string | null): ReportSeverity {
   if (sev === 'MEDIUM') return 'Medium';
   return 'Low';
 }
+
+
+// AI-Powered Investigation (Phase 2C.2)
+export type AiInvestigationStatus = 'pending' | 'running' | 'completed' | 'failed' | 'unavailable';
+
+export interface AiFindingResponse {
+  finding_id: string;
+  title: string;
+  description: string;
+  severity: InvestigationSeverity;
+  confidence: string;
+  supporting_finding_ids: string[];
+  supporting_evidence_ids: string[];
+  reasoning: string;
+  limitations: string;
+  recommendations: string;
+}
+
+export interface AiInvestigationSummaryResponse {
+  id: string;
+  investigation_id: string;
+  status: AiInvestigationStatus;
+  provider: string;
+  model?: string | null;
+  preview_digest?: string | null;
+  evidence_digest?: string | null;
+  error_message?: string | null;
+  summary?: string | null;
+  findings_count: number;
+  created_at: string;
+  completed_at?: string | null;
+}
+
+export interface AiInvestigationDetailResponse extends AiInvestigationSummaryResponse {
+  findings: AiFindingResponse[];
+}
+
+export interface AiPreviewResponse {
+  investigation_id: string;
+  provider: string;
+  model: string;
+  privacy_warning: string;
+  preview_digest: string;
+  evidence_digest: string;
+  sanitized_context: string;
+  max_output_tokens: number;
+  notice: string;
+}
+
+export interface AiConsentRequest {
+  approve: boolean;
+  preview_digest?: string | null;
+  provider?: string | null;
+}
+
+export interface AiConsentResponse {
+  investigation_id: string;
+  provider: string;
+  status: 'approved' | 'rejected';
+  message: string;
+}
+
+export interface AiAnalyzeResponse {
+  status: string;
+  message?: string | null;
+  run?: AiInvestigationDetailResponse | null;
+  preview_digest?: string | null;
+}

@@ -286,6 +286,120 @@ function mockBackendFetch(overrides?: {
       });
     }
     if (url.includes('/investigations')) {
+      if (url.endsWith('/ai/preview')) {
+        return jsonResponse({
+          investigation_id: 'inv-1',
+          provider: 'gemini',
+          model: 'gemini-3.8-flash',
+          privacy_warning:
+            'Unpaid Gemini API content may be used to improve Google products.',
+          preview_digest: 'c'.repeat(64),
+          evidence_digest: 'd'.repeat(64),
+          sanitized_context:
+            '<<<UNTRUSTED_NETWORK_EVIDENCE_BEGIN>>>\n{"findings":["FND-001"]}\n<<<UNTRUSTED_NETWORK_EVIDENCE_END>>>',
+          max_output_tokens: 1024,
+          notice: 'Approval applies only to this exact sanitized preview, investigation and provider.',
+        });
+      }
+      if (url.endsWith('/ai/consent')) {
+        let approve = false;
+        try {
+          approve = Boolean(JSON.parse(String(init?.body ?? '{}')).approve);
+        } catch {
+          approve = false;
+        }
+        return jsonResponse({
+          investigation_id: 'inv-1',
+          provider: 'gemini',
+          status: approve ? 'approved' : 'rejected',
+          message: approve
+            ? 'Transmission approved for this exact sanitized preview.'
+            : 'Transmission rejected. Local network analysis remains available.',
+        });
+      }
+      if (url.endsWith('/ai/analyze')) {
+        return jsonResponse({
+          status: 'completed',
+          message: null,
+          preview_digest: 'c'.repeat(64),
+          run: {
+            id: 'ai-run-1',
+            investigation_id: 'inv-1',
+            status: 'completed',
+            provider: 'gemini',
+            model: 'gemini-3.8-flash',
+            preview_digest: 'c'.repeat(64),
+            evidence_digest: 'd'.repeat(64),
+            error_message: null,
+            summary: 'Synthetic AI explanation referencing FND-001.',
+            findings_count: 1,
+            created_at: '2026-12-20T10:05:00Z',
+            completed_at: '2026-12-20T10:05:02Z',
+            findings: [
+              {
+                finding_id: 'AI-001',
+                title: 'AI Correlation: Cleartext Telnet Exposure',
+                description: 'AI correlated port 23 traffic with local rule FND-001.',
+                severity: 'MEDIUM',
+                confidence: 'Medium',
+                supporting_finding_ids: ['FND-001'],
+                supporting_evidence_ids: ['capture:cap-1', 'packet:cap-1:1'],
+                reasoning: 'Single packet observed on TCP/23.',
+                limitations: 'Anomaly is not proof of compromise.',
+                recommendations: 'Confirm service authorization and disable Telnet if unused.',
+              },
+            ],
+          },
+        });
+      }
+      if (url.includes('/ai/runs/ai-run-1')) {
+        return jsonResponse({
+          id: 'ai-run-1',
+          investigation_id: 'inv-1',
+          status: 'completed',
+          provider: 'gemini',
+          model: 'gemini-3.8-flash',
+          preview_digest: 'c'.repeat(64),
+          evidence_digest: 'd'.repeat(64),
+          error_message: null,
+          summary: 'Synthetic AI explanation referencing FND-001.',
+          findings_count: 1,
+          created_at: '2026-12-20T10:05:00Z',
+          completed_at: '2026-12-20T10:05:02Z',
+          findings: [
+            {
+              finding_id: 'AI-001',
+              title: 'AI Correlation: Cleartext Telnet Exposure',
+              description: 'AI correlated port 23 traffic with local rule FND-001.',
+              severity: 'MEDIUM',
+              confidence: 'Medium',
+              supporting_finding_ids: ['FND-001'],
+              supporting_evidence_ids: ['capture:cap-1', 'packet:cap-1:1'],
+              reasoning: 'Single packet observed on TCP/23.',
+              limitations: 'Anomaly is not proof of compromise.',
+              recommendations: 'Confirm service authorization and disable Telnet if unused.',
+            },
+          ],
+        });
+      }
+      if (url.endsWith('/ai/runs')) {
+        return jsonResponse([
+          {
+            id: 'ai-run-1',
+            investigation_id: 'inv-1',
+            status: 'completed',
+            provider: 'gemini',
+            model: 'gemini-3.8-flash',
+            preview_digest: 'c'.repeat(64),
+            evidence_digest: 'd'.repeat(64),
+            error_message: null,
+            summary: 'Synthetic AI explanation referencing FND-001.',
+            findings_count: 1,
+            created_at: '2026-12-20T10:05:00Z',
+            completed_at: '2026-12-20T10:05:02Z',
+          },
+        ]);
+      }
       if (url.endsWith('/package')) {
         return jsonResponse({
           package_version: 'netscope-investigation-package-v1',
@@ -542,5 +656,50 @@ describe('App navigation and UI integrity', () => {
       title: 'Evening check',
       capture_id: 'cap-1',
     });
+  });
+
+  it('supports AI preview, reject, approve, analyze, findings, and history in InvestigationPanel', async () => {
+    const user = userEvent.setup();
+    mockBackendFetch({ authenticated: true, cloudConfigured: true });
+
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: 'Reports' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'View details for Investigation: test.pcapng' })
+    );
+
+    expect(await screen.findByText('AI Investigation Analysis')).toBeInTheDocument();
+    expect(screen.getByText('Deterministic Findings')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'View AI run ai-run-1' })).toBeInTheDocument();
+
+    // Preview then reject
+    await user.click(screen.getByRole('button', { name: 'Preview AI Evidence' }));
+    const previewRegion = await screen.findByRole('region', {
+      name: /AI evidence preview and consent/i,
+    });
+    expect(previewRegion).toHaveTextContent(/UNTRUSTED_NETWORK_EVIDENCE_BEGIN/);
+    await user.click(screen.getByRole('button', { name: 'Reject' }));
+    expect(
+      await screen.findByText(/Transmission rejected\. Local network analysis remains available\./i)
+    ).toBeInTheDocument();
+
+    // Preview, approve, then analyze
+    await user.click(screen.getByRole('button', { name: 'Preview AI Evidence' }));
+    await screen.findByRole('region', { name: /AI evidence preview and consent/i });
+    await user.click(screen.getByRole('button', { name: 'Approve Cloud Transmission' }));
+    const runBtn = await screen.findByRole('button', { name: 'Run AI Analysis' });
+    await user.click(runBtn);
+
+    expect(
+      await screen.findByText(/AI Correlation: Cleartext Telnet Exposure/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/AI-Generated — Verify Against Evidence/i)).toBeInTheDocument();
+    expect(screen.getByText(/Supporting references \(2 evidence, 1 deterministic finding\(s\)\)/i)).toBeInTheDocument();
+
+    // Retrieve historical run
+    await user.click(screen.getByRole('button', { name: 'View AI run ai-run-1' }));
+    expect(
+      await screen.findByText(/Synthetic AI explanation referencing FND-001\./i)
+    ).toBeInTheDocument();
   });
 });

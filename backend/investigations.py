@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
+from pydantic import BaseModel, Field
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -17,7 +18,13 @@ from auth import get_current_user, limiter
 from config import settings
 from database import get_db
 from investigation_engine import build_evidence_package, run_investigation
+from providers import registry
+from providers.errors import ProviderNotConfiguredError
+from ai_investigation import build_ai_preview, run_ai_analysis
+from consent import cloud_consent_manager
 from models import (
+    AiFinding,
+    AiInvestigation,
     Investigation,
     InvestigationEvent,
     InvestigationEvidence,
@@ -33,6 +40,13 @@ from schemas import (
     InvestigationEvidenceMeta,
     InvestigationFindingResponse,
     InvestigationSummaryResponse,
+    AiAnalyzeResponse,
+    AiConsentRequest,
+    AiFindingResponse,
+    AiConsentResponse,
+    AiInvestigationDetailResponse,
+    AiInvestigationSummaryResponse,
+    AiPreviewResponse,
 )
 
 router = APIRouter(prefix="/investigations", tags=["investigations"])
@@ -291,3 +305,312 @@ async def get_investigation(
 ):
     row = await _get_authorized_investigation(db, investigation_id, current_user)
     return _to_detail(row)
+
+
+# =============================================================================
+# AI Investigation Endpoints (Phase 2C.2)
+# =============================================================================
+
+class AiAnalysisRequest(BaseModel):
+    request_digest: Optional[str] = Field(default=None, max_length=128)
+    provider_override: Optional[str] = Field(default=None, max_length=32)
+
+
+@router.post("/{investigation_id}/ai/analyze", response_model=AiAnalyzeResponse)
+@limiter.limit(settings.INVESTIGATION_RATE_LIMIT)
+async def ai_analyze_investigation(
+    request: Request,
+    investigation_id: str,
+    body: AiAnalysisRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    analysis_status, run, error_msg, preview = await run_ai_analysis(
+        db=db,
+        investigation_id=investigation_id,
+        current_user=current_user,
+        preview_digest_override=body.request_digest,
+    )
+    if analysis_status == "not_found":
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Investigation '{investigation_id}' not found",
+        )
+    if analysis_status == "forbidden":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access forbidden: you do not own this investigation",
+        )
+    if analysis_status == "unavailable":
+        return AiAnalyzeResponse(
+            status=analysis_status,
+            message=error_msg,
+            run=None,
+            preview_digest=None,
+        )
+    if analysis_status in ("consent_required", "changed", "failed"):
+        return AiAnalyzeResponse(
+            status=analysis_status,
+            message=error_msg,
+            run=None,
+            preview_digest=preview.preview_digest if preview else None,
+        )
+    # completed
+    findings = [
+        AiFindingResponse(
+            finding_id=f.finding_id,
+            title=f.title,
+            description=f.description,
+            severity=f.severity,
+            confidence=f.confidence,
+            supporting_finding_ids=_json_load(f.supporting_finding_ids_json, []),
+            supporting_evidence_ids=_json_load(f.supporting_evidence_ids_json, []),
+            reasoning=f.reasoning,
+            limitations=f.limitations,
+            recommendations=f.recommendations,
+        )
+        for f in run.findings
+    ]
+    detail = AiInvestigationDetailResponse(
+        id=run.id,
+        investigation_id=run.investigation_id,
+        status=run.status,
+        provider=run.provider,
+        model=run.model,
+        preview_digest=run.preview_digest,
+        evidence_digest=run.evidence_digest,
+        error_message=run.error_message,
+        summary=run.summary,
+        findings_count=len(findings),
+        created_at=run.created_at,
+        completed_at=run.completed_at,
+        findings=findings,
+    )
+    return AiAnalyzeResponse(
+        status=analysis_status,
+        message=None,
+        run=detail,
+        preview_digest=preview.preview_digest if preview else None,
+    )
+
+
+# =============================================================================
+# AI Investigation Endpoints (Phase 2C.2) - Preview, Consent, Runs
+# =============================================================================
+
+@router.post("/{investigation_id}/ai/preview", response_model=AiPreviewResponse)
+@limiter.limit(settings.INVESTIGATION_RATE_LIMIT)
+async def ai_preview_investigation(
+    request: Request,
+    investigation_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    res = await db.execute(
+        select(Investigation)
+        .options(
+            selectinload(Investigation.evidence_records),
+            selectinload(Investigation.findings),
+        )
+        .where(Investigation.id == investigation_id)
+    )
+    investigation = res.scalar_one_or_none()
+    if investigation is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Investigation not found")
+    if investigation.user_id != current_user.id and not current_user.is_admin:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access forbidden")
+    if investigation.status != "completed":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Investigation is not completed")
+
+    try:
+        provider = registry.get_active_provider(settings)
+    except ProviderNotConfiguredError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=f"Cloud AI configuration error: {exc.message}")
+
+    provider_id = provider.provider_id()
+    if provider_id == "noop":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="No cloud AI provider is configured for this installation.")
+
+    preview = build_ai_preview(
+        investigation=investigation,
+        evidence_rows=list(investigation.evidence_records),
+        finding_rows=list(investigation.findings),
+        settings_obj=settings,
+        provider_id=provider_id,
+    )
+    return AiPreviewResponse(
+        investigation_id=investigation.id,
+        provider=preview.provider,
+        model=preview.model,
+        privacy_warning=preview.privacy_warning,
+        preview_digest=preview.preview_digest,
+        evidence_digest=preview.evidence_digest,
+        sanitized_context=preview.rendered_evidence,
+        max_output_tokens=preview.max_output_tokens,
+        notice="Approval applies only to this exact sanitized preview, investigation and provider.",
+    )
+
+
+@router.post("/{investigation_id}/ai/consent", response_model=AiConsentResponse)
+@limiter.limit(settings.INVESTIGATION_RATE_LIMIT)
+async def ai_consent_investigation(
+    request: Request,
+    investigation_id: str,
+    body: AiConsentRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    res = await db.execute(
+        select(Investigation)
+        .options(
+            selectinload(Investigation.evidence_records),
+            selectinload(Investigation.findings),
+        )
+        .where(Investigation.id == investigation_id)
+    )
+    investigation = res.scalar_one_or_none()
+    if investigation is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Investigation not found")
+    if investigation.user_id != current_user.id and not current_user.is_admin:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access forbidden")
+
+    try:
+        provider = registry.get_active_provider(settings)
+    except ProviderNotConfiguredError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=f"Cloud AI configuration error: {exc.message}")
+    provider_id = provider.provider_id()
+    if provider_id == "noop":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="No cloud AI provider is configured for this installation.")
+
+    if body.provider and body.provider.strip().lower() != provider_id:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Cloud provider changed. Generate a new preview for '{provider_id}'.")
+
+    if body.approve:
+        if investigation.status != "completed":
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Investigation is not completed")
+        digest = (body.preview_digest or "").strip()
+        if not digest:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="preview_digest is required to approve cloud transmission.",
+            )
+        current_preview = build_ai_preview(
+            investigation=investigation,
+            evidence_rows=list(investigation.evidence_records),
+            finding_rows=list(investigation.findings),
+            settings_obj=settings,
+            provider_id=provider_id,
+        )
+        if digest != current_preview.preview_digest:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Preview digest is stale or does not match the current sanitized evidence. Generate a new preview before approving.",
+            )
+        cloud_consent_manager.grant(investigation.id, provider_id, preview_digest=digest)
+        return AiConsentResponse(
+            investigation_id=investigation.id,
+            provider=provider_id,
+            status="approved",
+            message="Transmission approved for this exact sanitized preview.",
+        )
+    cloud_consent_manager.revoke(investigation.id)
+    return AiConsentResponse(
+        investigation_id=investigation.id,
+        provider=provider_id,
+        status="rejected",
+        message="Transmission rejected. Local network analysis remains available.",
+    )
+
+
+@router.get("/{investigation_id}/ai/runs", response_model=List[AiInvestigationSummaryResponse])
+async def list_ai_runs(
+    investigation_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    res = await db.execute(select(Investigation).where(Investigation.id == investigation_id))
+    investigation = res.scalar_one_or_none()
+    if investigation is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Investigation not found")
+    if investigation.user_id != current_user.id and not current_user.is_admin:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access forbidden")
+
+    q = await db.execute(
+        select(AiInvestigation)
+        .options(selectinload(AiInvestigation.findings))
+        .where(AiInvestigation.investigation_id == investigation_id)
+        .order_by(AiInvestigation.created_at.desc())
+    )
+    runs = q.scalars().all()
+    out = []
+    for r in runs:
+        cnt = len(r.findings) if r.findings else 0
+        out.append(AiInvestigationSummaryResponse(
+            id=r.id,
+            investigation_id=r.investigation_id,
+            status=r.status,
+            provider=r.provider,
+            model=r.model,
+            preview_digest=r.preview_digest,
+            evidence_digest=r.evidence_digest,
+            error_message=r.error_message,
+            summary=r.summary,
+            findings_count=cnt,
+            created_at=r.created_at,
+            completed_at=r.completed_at,
+        ))
+    return out
+
+
+@router.get("/{investigation_id}/ai/runs/{run_id}", response_model=AiInvestigationDetailResponse)
+async def get_ai_run(
+    investigation_id: str,
+    run_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    res = await db.execute(select(Investigation).where(Investigation.id == investigation_id))
+    investigation = res.scalar_one_or_none()
+    if investigation is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Investigation not found")
+    if investigation.user_id != current_user.id and not current_user.is_admin:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access forbidden")
+
+    q = await db.execute(
+        select(AiInvestigation)
+        .options(selectinload(AiInvestigation.findings))
+        .where(AiInvestigation.id == run_id, AiInvestigation.investigation_id == investigation_id)
+    )
+    run = q.scalar_one_or_none()
+    if run is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="AI run not found")
+
+    findings = []
+    for f in run.findings:
+        findings.append(AiFindingResponse(
+            finding_id=f.finding_id,
+            title=f.title,
+            description=f.description,
+            severity=f.severity,
+            confidence=f.confidence,
+            supporting_finding_ids=_json_load(f.supporting_finding_ids_json, []),
+            supporting_evidence_ids=_json_load(f.supporting_evidence_ids_json, []),
+            reasoning=f.reasoning,
+            limitations=f.limitations,
+            recommendations=f.recommendations,
+        ))
+    return AiInvestigationDetailResponse(
+        id=run.id,
+        investigation_id=run.investigation_id,
+        status=run.status,
+        provider=run.provider,
+        model=run.model,
+        preview_digest=run.preview_digest,
+        evidence_digest=run.evidence_digest,
+        error_message=run.error_message,
+        summary=run.summary,
+        findings_count=len(findings),
+        created_at=run.created_at,
+        completed_at=run.completed_at,
+        findings=findings,
+    )

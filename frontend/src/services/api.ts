@@ -27,6 +27,12 @@ import {
   ClearCapturesResponse,
   InvestigationCreateRequest,
   InvestigationDetail,
+  AiAnalyzeResponse,
+  AiConsentRequest,
+  AiConsentResponse,
+  AiInvestigationDetailResponse,
+  AiInvestigationSummaryResponse,
+  AiPreviewResponse,
   InvestigationEvidenceDetail,
   InvestigationSummary,
 } from '../types';
@@ -549,6 +555,65 @@ class ApiClient {
     return this.request<Record<string, unknown>>(
       `/investigations/${encodeURIComponent(investigationId)}/package`,
       { method: 'GET', signal }
+    );
+  }
+
+  // AI Investigation (Phase 2C.2)
+  public aiPreviewInvestigation(
+    investigationId: string,
+    signal?: AbortSignal
+  ): Promise<AiPreviewResponse> {
+    return this.request<AiPreviewResponse>(
+      "/investigations/" + encodeURIComponent(investigationId) + "/ai/preview",
+      { method: 'POST', signal },
+      30000
+    );
+  }
+
+  public aiConsentInvestigation(
+    investigationId: string,
+    body: AiConsentRequest,
+    signal?: AbortSignal
+  ): Promise<AiConsentResponse> {
+    return this.request<AiConsentResponse>(
+      "/investigations/" + encodeURIComponent(investigationId) + "/ai/consent",
+      { method: 'POST', body: JSON.stringify(body), signal },
+      30000
+    );
+  }
+
+  public listAiRuns(
+    investigationId: string,
+    signal?: AbortSignal
+  ): Promise<AiInvestigationSummaryResponse[]> {
+    return this.request<AiInvestigationSummaryResponse[]>(
+      "/investigations/" + encodeURIComponent(investigationId) + "/ai/runs",
+      { method: 'GET', signal },
+      30000
+    );
+  }
+
+  public getAiRun(
+    investigationId: string,
+    runId: string,
+    signal?: AbortSignal
+  ): Promise<AiInvestigationDetailResponse> {
+    return this.request<AiInvestigationDetailResponse>(
+      "/investigations/" + encodeURIComponent(investigationId) + "/ai/runs/" + encodeURIComponent(runId),
+      { method: 'GET', signal },
+      30000
+    );
+  }
+
+  public aiAnalyzeInvestigation(
+    investigationId: string,
+    body?: { request_digest?: string; provider_override?: string },
+    signal?: AbortSignal
+  ): Promise<AiAnalyzeResponse> {
+    return this.request<AiAnalyzeResponse>(
+      "/investigations/" + encodeURIComponent(investigationId) + "/ai/analyze",
+      { method: 'POST', body: JSON.stringify(body ?? {}), signal },
+      30000
     );
   }
 
