@@ -7,6 +7,8 @@ import anthropic
 import httpx
 import pytest
 
+from privacy import UNTRUSTED_DATA_POLICY, UNTRUSTED_EVIDENCE_BEGIN
+
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 SAMPLE_PCAP = BACKEND_DIR / "samples" / "sample_capture.pcap"
 
@@ -272,23 +274,36 @@ def _install_fake_anthropic(monkeypatch, *, blocks=None, error=None):
 
 
 async def test_chat_cloud_ai_path_uses_mocked_anthropic_client(
-    admin_client: httpx.AsyncClient, monkeypatch
+    admin_client: httpx.AsyncClient, monkeypatch, grant_chat_consent
 ):
     upload = await admin_client.post(
         "/captures/upload",
         files={"file": ("sample_capture.pcap", SAMPLE_PCAP.read_bytes(), "application/vnd.tcpdump.pcap")},
     )
     assert upload.status_code == 200, upload.text
-    capture_id = upload.json()["capture_id"]
+    analysis = upload.json()
+    capture_id = analysis["capture_id"]
+    original_ips = [
+        item["ip"]
+        for item in analysis["source_ips"] + analysis["dest_ips"]
+        if item["ip"] and item["ip"] != "-"
+    ]
 
     chatbot, calls = _install_fake_anthropic(
         monkeypatch,
         blocks=[SimpleNamespace(text="Cloud answer: "), {"text": "4 TCP flows."}],
     )
 
+    # The first request has no consent and uses the local fallback. Then the
+    # test grants explicit consent for that investigation and retries.
+    session_id = await grant_chat_consent("Summarize the TCP traffic.", capture_id=capture_id)
     chat = await admin_client.post(
         "/chat",
-        json={"message": "Summarize the TCP traffic.", "capture_id": capture_id},
+        json={
+            "message": "Summarize the TCP traffic.",
+            "capture_id": capture_id,
+            "session_id": session_id,
+        },
     )
     assert chat.status_code == 200, chat.text
     body = chat.json()
@@ -305,29 +320,41 @@ async def test_chat_cloud_ai_path_uses_mocked_anthropic_client(
     create_kwargs = calls["create"][0]
     assert create_kwargs["model"] == chatbot.settings.ANTHROPIC_MODEL
     assert create_kwargs["max_tokens"] == 1500
-    assert "[ACTIVE PACKET CAPTURE CONTEXT]" in create_kwargs["system"]
-    assert "Filename: sample_capture.pcap" in create_kwargs["system"]
-    assert create_kwargs["messages"] == [
-        {"role": "user", "content": "Summarize the TCP traffic."}
-    ]
+    system_text = create_kwargs["system"]
+    assert "[ACTIVE PACKET CAPTURE CONTEXT]" in system_text
+    assert "Filename: sample_capture.pcap" in system_text
+    assert UNTRUSTED_DATA_POLICY in system_text
+    assert UNTRUSTED_EVIDENCE_BEGIN in system_text
+    assert "HOST_" in system_text
+    messages_text = "\n".join(m["content"] for m in create_kwargs["messages"])
+    assert create_kwargs["messages"][-1] == {
+        "role": "user",
+        "content": "Summarize the TCP traffic.",
+    }
+    for original_ip in original_ips:
+        assert original_ip not in system_text
+        assert original_ip not in messages_text
+    assert "sk-ant-test-not-real-key" not in system_text
+    assert "sk-ant-test-not-real-key" not in messages_text
 
     history = await admin_client.get(f"/chat/{body['session_id']}/history")
     assert history.status_code == 200
     messages = history.json()["messages"]
-    assert len(messages) == 2
+    assert len(messages) == 4
     assert messages[-1]["content"] == "Cloud answer: 4 TCP flows."
 
 
 async def test_chat_cloud_ai_api_error_returns_502(
-    admin_client: httpx.AsyncClient, monkeypatch
+    admin_client: httpx.AsyncClient, monkeypatch, grant_chat_consent
 ):
     request = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
     error = anthropic.APIError("upstream unavailable", request, body=None)
     _, calls = _install_fake_anthropic(monkeypatch, error=error)
 
+    session_id = await grant_chat_consent("Hello from the error test")
     chat = await admin_client.post(
         "/chat",
-        json={"message": "Hello from the error test"},
+        json={"message": "Hello from the error test", "session_id": session_id},
     )
     assert chat.status_code == 502
     assert "Anthropic API Error" in chat.json()["detail"]
@@ -335,13 +362,14 @@ async def test_chat_cloud_ai_api_error_returns_502(
 
 
 async def test_chat_cloud_ai_unexpected_error_returns_500(
-    admin_client: httpx.AsyncClient, monkeypatch
+    admin_client: httpx.AsyncClient, monkeypatch, grant_chat_consent
 ):
     _, calls = _install_fake_anthropic(monkeypatch, error=RuntimeError("boom"))
 
+    session_id = await grant_chat_consent("Hello from the unexpected error test")
     chat = await admin_client.post(
         "/chat",
-        json={"message": "Hello from the unexpected error test"},
+        json={"message": "Hello from the unexpected error test", "session_id": session_id},
     )
     assert chat.status_code == 500
     assert "Unexpected error communicating with AI assistant" in chat.json()["detail"]

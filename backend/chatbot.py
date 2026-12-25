@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -11,8 +12,18 @@ from sqlalchemy.orm import selectinload
 
 from auth import get_current_user, limiter
 from config import settings
+from consent import cloud_consent_manager
 from database import get_db
 from models import CapturePacket, ChatMessage, ChatSession, PacketCapture, User
+from privacy import (
+    CLOUD_CONSENT_REQUIRED,
+    EvidenceSanitizer,
+    compose_trusted_system_prompt,
+    compute_evidence_digest,
+    log_privacy_event,
+    render_untrusted_evidence,
+    sanitize_history_messages,
+)
 from providers import registry
 from providers import (
     AIRequest,
@@ -33,6 +44,7 @@ from schemas import (
 )
 
 router = APIRouter(prefix="/chat", tags=["chatbot"])
+privacy_logger = logging.getLogger("netscope.privacy")
 
 SYSTEM_PROMPT = (
     "You are Netscope AI Assistant, an elite cybersecurity and network intelligence analyst. "
@@ -173,109 +185,6 @@ def _format_packet_line(pkt: CapturePacket) -> str:
     src = f"{pkt.source_ip}:{pkt.source_port}" if pkt.source_port is not None else pkt.source_ip
     dst = f"{pkt.dest_ip}:{pkt.dest_port}" if pkt.dest_port is not None else pkt.dest_ip
     return f"Frame #{pkt.frame_number} (t={pkt.timestamp:.4f}s) [{pkt.protocol}] {src} -> {dst} ({pkt.length}B) | {pkt.info}"
-
-
-def _build_capture_prompt_context(
-    capture_row: Optional[PacketCapture],
-    summary: Dict[str, Any],
-    selected_pkt: Optional[CapturePacket],
-    relevant_packets: List[CapturePacket],
-) -> str:
-    if not capture_row:
-        return (
-            "\n\n[ACTIVE PACKET CAPTURE CONTEXT]\n"
-            "No packet capture is currently stored or selected for this user. "
-            "If the user asks about captured packets, traffic talkers, or PCAP findings, inform them clearly that no capture is loaded."
-        )
-
-    lines = [
-        "\n\n[ACTIVE PACKET CAPTURE CONTEXT]",
-        f"Capture ID: {capture_row.id}",
-        f"Filename: {capture_row.filename}",
-        f"Engine: {capture_row.engine}",
-        f"Total Packets: {capture_row.total_packets}",
-        f"Total Bytes: {capture_row.total_bytes}",
-        f"Duration (s): {capture_row.duration_seconds}",
-        f"Overall Severity: {capture_row.severity or 'None'}",
-    ]
-
-    protocols = summary.get("protocols", [])
-    if protocols:
-        proto_str = ", ".join(f"{p['protocol']}: {p['count']} ({p['percentage']}%)" for p in protocols[:10])
-        lines.append(f"Protocol Distribution: {proto_str}")
-
-    source_ips = summary.get("source_ips", [])
-    if source_ips:
-        src_str = ", ".join(
-            f"{ip['ip']} ({ip['packet_count']} pkts, {ip['bytes']} bytes)" for ip in source_ips[:10]
-        )
-        lines.append(f"Top Source IPs: {src_str}")
-
-    dest_ips = summary.get("dest_ips", [])
-    if dest_ips:
-        dst_str = ", ".join(
-            f"{ip['ip']} ({ip['packet_count']} pkts, {ip['bytes']} bytes)" for ip in dest_ips[:10]
-        )
-        lines.append(f"Top Destination IPs: {dst_str}")
-
-    tcp_stats = summary.get("tcp_stats", {})
-    if tcp_stats:
-        lines.append(
-            f"TCP Stats: total={tcp_stats.get('total_packets', 0)}, syn={tcp_stats.get('syn_count', 0)}, "
-            f"syn_ack={tcp_stats.get('syn_ack_count', 0)}, rst={tcp_stats.get('rst_count', 0)}, "
-            f"fin={tcp_stats.get('fin_count', 0)}, dst_ports={tcp_stats.get('unique_dst_ports', [])[:20]}"
-        )
-
-    udp_stats = summary.get("udp_stats", {})
-    if udp_stats:
-        lines.append(
-            f"UDP Stats: total={udp_stats.get('total_packets', 0)}, dst_ports={udp_stats.get('unique_dst_ports', [])[:20]}"
-        )
-
-    dns_stats = summary.get("dns_stats", {})
-    if dns_stats and dns_stats.get("total_queries", 0) > 0:
-        lines.append(
-            f"DNS Stats: queries={dns_stats.get('total_queries', 0)}, domains={dns_stats.get('unique_domains', [])[:15]}"
-        )
-
-    http_stats = summary.get("http_stats", {})
-    if http_stats and http_stats.get("total_requests", 0) > 0:
-        lines.append(
-            f"HTTP Stats: requests={http_stats.get('total_requests', 0)}, methods={http_stats.get('methods', {})}, "
-            f"hosts={http_stats.get('hosts', [])[:10]}, uris={http_stats.get('uris', [])[:10]}"
-        )
-
-    findings = summary.get("suspicious_activity", [])
-    if findings:
-        lines.append("Suspicious Findings:")
-        for f in findings[:10]:
-            lines.append(
-                f"  - [{f.get('severity')}] {f.get('title')} ({f.get('category')}): {f.get('description')}"
-            )
-    else:
-        lines.append("Suspicious Findings: None detected.")
-
-    ip_pairs = summary.get("_db_ip_pairs", [])
-    if ip_pairs:
-        pair_str = ", ".join(
-            f"{p['source_ip']} -> {p['dest_ip']} ({p['packet_count']} pkts, {p['bytes']}B)"
-            for p in ip_pairs[:10]
-        )
-        lines.append(f"Top Communicating IP Pairs: {pair_str}")
-
-    unique_ips = summary.get("_db_unique_ips", [])
-    if unique_ips:
-        lines.append(f"Unique Connected Devices / IPs ({len(unique_ips)}): {', '.join(unique_ips[:25])}")
-
-    if selected_pkt:
-        lines.append(f"Selected Packet by User: {_format_packet_line(selected_pkt)}")
-
-    if relevant_packets:
-        lines.append("Relevant Sample Packets (capped at 10):")
-        for pkt in relevant_packets[:10]:
-            lines.append(f"  - {_format_packet_line(pkt)}")
-
-    return "\n".join(lines)
 
 
 def _generate_grounded_fallback_reply(
@@ -487,7 +396,7 @@ async def send_chat_message(
         for m in recent_messages
     ]
 
-    # 4. Resolve stored capture context (summary + selected/relevant packets)
+    # 4. Resolve stored capture context (originals stay on the local machine)
     capture_row, capture_summary, selected_pkt, relevant_packets = await _resolve_capture_and_packets(
         db=db,
         current_user=current_user,
@@ -495,15 +404,8 @@ async def send_chat_message(
         selected_packet_id=body.selected_packet_id,
         user_message=body.message,
     )
-    capture_context = _build_capture_prompt_context(
-        capture_row=capture_row,
-        summary=capture_summary,
-        selected_pkt=selected_pkt,
-        relevant_packets=relevant_packets,
-    )
-    effective_system_prompt = f"{SYSTEM_PROMPT}{capture_context}"
 
-    # 5. Call cloud AI through the provider interface (or return grounded local response)
+    # 5. Apply provider selection, evidence sanitization, and cloud consent safeguards
     try:
         provider = registry.get_active_provider(settings)
     except ProviderNotConfiguredError as exc:
@@ -512,92 +414,121 @@ async def send_chat_message(
             detail=f"Cloud AI configuration error: {exc.message}",
         )
 
-    reply_text = ""
-    cloud_configured = False
-    try:
-        if provider.provider_id() == "noop":
-            reply_text = _generate_grounded_fallback_reply(
-                user_message=body.message.strip(),
-                capture_row=capture_row,
-                summary=capture_summary,
-                selected_pkt=selected_pkt,
-                relevant_packets=relevant_packets,
-            )
-        else:
-            request = AIRequest(
-                provider=provider.provider_id(),
-                model=settings.ANTHROPIC_MODEL,
-                system_prompt=effective_system_prompt,
-                messages=anthropic_payload,
-                max_output_tokens=1500,
-            )
-            response = await provider.send_request(request, settings.ANTHROPIC_TIMEOUT_SECONDS)
-            cloud_configured = True
-            reply_text = response.text
-            if not reply_text:
-                reply_text = _generate_grounded_fallback_reply(
-                    user_message=body.message.strip(),
-                    capture_row=capture_row,
-                    summary=capture_summary,
-                    selected_pkt=selected_pkt,
-                    relevant_packets=relevant_packets,
-                )
-    except ProviderAuthError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Cloud AI authentication error: {exc.message}",
-        )
-    except ProviderRateLimitError as exc:
-        cloud_configured = True
-        retry_hint = ""
-        if exc.retry_after_seconds:
-            seconds = int(exc.retry_after_seconds)
-            if seconds < 1:
-                seconds = 1
-            retry_hint = f" Retry-after suggests waiting about {seconds} second(s) before retrying."
-        fallback = _generate_grounded_fallback_reply(
+    def _local_fallback() -> str:
+        return _generate_grounded_fallback_reply(
             user_message=body.message.strip(),
             capture_row=capture_row,
             summary=capture_summary,
             selected_pkt=selected_pkt,
             relevant_packets=relevant_packets,
-        )
-        reply_text = (
-            f"Cloud AI rate limit reached.{retry_hint} "
-            f"Local network analysis is still available.\n\n{fallback}"
-        )
-    except ProviderQuotaError as exc:
-        cloud_configured = True
-        retry_hint = ""
-        if exc.retry_after_seconds:
-            seconds = int(exc.retry_after_seconds)
-            if seconds < 1:
-                seconds = 1
-            retry_hint = f" Retry-after suggests waiting about {seconds} second(s) before retrying."
-        fallback = _generate_grounded_fallback_reply(
-            user_message=body.message.strip(),
-            capture_row=capture_row,
-            summary=capture_summary,
-            selected_pkt=selected_pkt,
-            relevant_packets=relevant_packets,
-        )
-        reply_text = (
-            f"Cloud AI quota exhausted or blocked.{retry_hint} "
-            f"This installation is not making paid calls or switching providers automatically. "
-            f"Local network analysis is still available.\n\n{fallback}"
-        )
-    except (ProviderTimeoutError, ProviderUnavailableError, ProviderError) as exc:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Cloud AI provider error: Anthropic API Error: {exc.message}",
-        )
-    except Exception as exc:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Unexpected error communicating with AI assistant: {exc}",
         )
 
-    if not cloud_configured:
+    reply_text = ""
+    is_noop = provider.provider_id() == "noop"
+
+    if is_noop:
+        reply_text = _local_fallback()
+    else:
+        sanitizer = EvidenceSanitizer(
+            investigation_id=session.id,
+            known_secrets=(
+                settings.ANTHROPIC_API_KEY,
+                settings.JWT_SECRET,
+                settings.ADMIN_SECRET_KEY,
+            ),
+        )
+        sanitized_evidence = sanitizer.sanitize_capture_context(
+            capture_row=capture_row,
+            summary=capture_summary,
+            selected_pkt=selected_pkt,
+            relevant_packets=relevant_packets,
+        )
+        evidence_digest = compute_evidence_digest(sanitized_evidence)
+        consent_granted = bool(settings.CLOUD_EVIDENCE_TRANSMISSION_ENABLED) and cloud_consent_manager.is_granted(
+            session.id,
+            provider.provider_id(),
+            evidence_digest,
+        )
+
+        if not consent_granted:
+            reason = (
+                "consent_required"
+                if settings.CLOUD_EVIDENCE_TRANSMISSION_ENABLED
+                else "transmission_disabled"
+            )
+            log_privacy_event(
+                privacy_logger,
+                "cloud_evidence_blocked",
+                provider=provider.provider_id(),
+                reason=reason,
+                item_count=len(sanitized_evidence.get("sample_packets", [])),
+            )
+            reply_text = _append_cloud_consent_note(_local_fallback())
+        else:
+            log_privacy_event(
+                privacy_logger,
+                "cloud_evidence_authorized",
+                provider=provider.provider_id(),
+                reason="consent_granted",
+                item_count=len(sanitized_evidence.get("sample_packets", [])),
+            )
+            rendered_evidence = render_untrusted_evidence(sanitized_evidence)
+            effective_system_prompt = compose_trusted_system_prompt(SYSTEM_PROMPT, rendered_evidence)
+            cloud_messages = sanitize_history_messages(anthropic_payload, sanitizer)
+            try:
+                request = AIRequest(
+                    provider=provider.provider_id(),
+                    model=settings.ANTHROPIC_MODEL,
+                    system_prompt=effective_system_prompt,
+                    messages=cloud_messages,
+                    max_output_tokens=1500,
+                )
+                response = await provider.send_request(request, settings.ANTHROPIC_TIMEOUT_SECONDS)
+                reply_text = response.text
+                if not reply_text:
+                    reply_text = _local_fallback()
+            except ProviderAuthError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail=f"Cloud AI authentication error: {exc.message}",
+                )
+            except ProviderRateLimitError as exc:
+                retry_hint = ""
+                if exc.retry_after_seconds:
+                    seconds = int(exc.retry_after_seconds)
+                    if seconds < 1:
+                        seconds = 1
+                    retry_hint = f" Retry-after suggests waiting about {seconds} second(s) before retrying."
+                fallback = _local_fallback()
+                reply_text = (
+                    f"Cloud AI rate limit reached.{retry_hint} "
+                    f"Local network analysis is still available.\n\n{fallback}"
+                )
+            except ProviderQuotaError as exc:
+                retry_hint = ""
+                if exc.retry_after_seconds:
+                    seconds = int(exc.retry_after_seconds)
+                    if seconds < 1:
+                        seconds = 1
+                    retry_hint = f" Retry-after suggests waiting about {seconds} second(s) before retrying."
+                fallback = _local_fallback()
+                reply_text = (
+                    f"Cloud AI quota exhausted or blocked.{retry_hint} "
+                    f"This installation is not making paid calls or switching providers automatically. "
+                    f"Local network analysis is still available.\n\n{fallback}"
+                )
+            except (ProviderTimeoutError, ProviderUnavailableError, ProviderError) as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail=f"Cloud AI provider error: Anthropic API Error: {exc.message}",
+                )
+            except Exception as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail=f"Unexpected error communicating with AI assistant: {exc}",
+                )
+
+    if is_noop:
         reply_text = _append_cloud_not_configured_note(reply_text)
 
     # 5. Persist Assistant Reply
@@ -626,6 +557,18 @@ def _append_cloud_not_configured_note(reply_text: str) -> str:
     note = (
         f"\n\nCloud AI is not configured for this installation ({NO_CLOUD_SIGNAL}). "
         "Local deterministic network analysis continues to work."
+    )
+    if not reply_text:
+        return note
+    return f"{reply_text}{note}"
+
+
+def _append_cloud_consent_note(reply_text: str) -> str:
+    note = (
+        f"\n\nCloud AI evidence transmission is disabled by default ({CLOUD_CONSENT_REQUIRED}). "
+        "No network evidence was sent to a cloud provider. "
+        "Explicit consent to a sanitized evidence preview is required before cloud AI can receive network evidence. "
+        "Local deterministic network analysis was used instead."
     )
     if not reply_text:
         return note

@@ -504,7 +504,9 @@ async def test_chat_explicit_provider_without_key_reports_configuration_issue(ad
     assert "ANTHROPIC_API_KEY" in detail
 
 
-async def test_chat_invalid_key_returns_502_with_cloud_auth_error(admin_client, monkeypatch):
+async def test_chat_invalid_key_returns_502_with_cloud_auth_error(
+    admin_client, monkeypatch, grant_chat_consent
+):
     import chatbot
 
     monkeypatch.setattr(chatbot.settings, "AI_PROVIDER", "")
@@ -517,14 +519,19 @@ async def test_chat_invalid_key_returns_502_with_cloud_auth_error(admin_client, 
         ),
     )
 
-    response = await admin_client.post("/chat", json={"message": "hello"})
+    session_id = await grant_chat_consent("hello")
+    response = await admin_client.post(
+        "/chat", json={"message": "hello", "session_id": session_id}
+    )
     assert response.status_code == 502
     detail = response.json()["detail"]
     assert "Cloud AI authentication error" in detail
     assert "sk-ant-test-not-real-key" not in detail
 
 
-async def test_chat_rate_limit_returns_local_fallback_with_rate_message(admin_client, monkeypatch):
+async def test_chat_rate_limit_returns_local_fallback_with_rate_message(
+    admin_client, monkeypatch, grant_chat_consent
+):
     import chatbot
 
     monkeypatch.setattr(chatbot.settings, "AI_PROVIDER", "")
@@ -534,7 +541,10 @@ async def test_chat_rate_limit_returns_local_fallback_with_rate_message(admin_cl
     )
     monkeypatch.setattr(anthropic, "AsyncAnthropic", lambda api_key=None, timeout=None, **kwargs: fake)
 
-    response = await admin_client.post("/chat", json={"message": "hello"})
+    session_id = await grant_chat_consent("hello")
+    response = await admin_client.post(
+        "/chat", json={"message": "hello", "session_id": session_id}
+    )
     assert response.status_code == 200, response.text
     body = response.json()
     reply = body["reply"]
@@ -546,12 +556,14 @@ async def test_chat_rate_limit_returns_local_fallback_with_rate_message(admin_cl
     history = await admin_client.get(f"/chat/{body['session_id']}/history")
     assert history.status_code == 200
     messages = history.json()["messages"]
-    assert len(messages) == 2
-    assert messages[0]["content"] == "hello"
+    assert len(messages) == 4
+    assert messages[-2]["content"] == "hello"
     assert "Cloud AI rate limit reached" in messages[-1]["content"]
 
 
-async def test_chat_quota_exhaustion_returns_local_fallback_with_quota_message(admin_client, monkeypatch):
+async def test_chat_quota_exhaustion_returns_local_fallback_with_quota_message(
+    admin_client, monkeypatch, grant_chat_consent
+):
     import chatbot
 
     monkeypatch.setattr(chatbot.settings, "AI_PROVIDER", "")
@@ -561,7 +573,10 @@ async def test_chat_quota_exhaustion_returns_local_fallback_with_quota_message(a
     )
     monkeypatch.setattr(anthropic, "AsyncAnthropic", lambda api_key=None, timeout=None, **kwargs: fake)
 
-    response = await admin_client.post("/chat", json={"message": "hello"})
+    session_id = await grant_chat_consent("hello")
+    response = await admin_client.post(
+        "/chat", json={"message": "hello", "session_id": session_id}
+    )
     assert response.status_code == 200, response.text
     body = response.json()
     reply = body["reply"]
@@ -572,7 +587,9 @@ async def test_chat_quota_exhaustion_returns_local_fallback_with_quota_message(a
     assert len(fake.calls) == 1
 
 
-async def test_chat_500_returns_502_with_provider_error(admin_client, monkeypatch):
+async def test_chat_500_returns_502_with_provider_error(
+    admin_client, monkeypatch, grant_chat_consent
+):
     import chatbot
 
     monkeypatch.setattr(chatbot.settings, "AI_PROVIDER", "")
@@ -585,14 +602,19 @@ async def test_chat_500_returns_502_with_provider_error(admin_client, monkeypatc
         ),
     )
 
-    response = await admin_client.post("/chat", json={"message": "hello"})
+    session_id = await grant_chat_consent("hello")
+    response = await admin_client.post(
+        "/chat", json={"message": "hello", "session_id": session_id}
+    )
     assert response.status_code == 502
     detail = response.json()["detail"]
     assert "Cloud AI provider error" in detail
     assert "Anthropic API Error" in detail
 
 
-async def test_chat_does_not_auto_retry_on_rate_limit(admin_client, monkeypatch):
+async def test_chat_does_not_auto_retry_on_rate_limit(
+    admin_client, monkeypatch, grant_chat_consent
+):
     import chatbot
 
     monkeypatch.setattr(chatbot.settings, "AI_PROVIDER", "")
@@ -602,7 +624,10 @@ async def test_chat_does_not_auto_retry_on_rate_limit(admin_client, monkeypatch)
     )
     monkeypatch.setattr(anthropic, "AsyncAnthropic", lambda api_key=None, timeout=None, **kwargs: fake)
 
-    response = await admin_client.post("/chat", json={"message": "hello"})
+    session_id = await grant_chat_consent("hello")
+    response = await admin_client.post(
+        "/chat", json={"message": "hello", "session_id": session_id}
+    )
     assert response.status_code == 200
     assert len(fake.calls) == 1
 
@@ -611,7 +636,9 @@ async def test_chat_does_not_auto_retry_on_rate_limit(admin_client, monkeypatch)
 # Security checks
 # =============================================================================
 
-async def test_chat_response_does_not_contain_api_key(admin_client, monkeypatch):
+async def test_chat_response_does_not_contain_api_key(
+    admin_client, monkeypatch, grant_chat_consent
+):
     import chatbot
 
     monkeypatch.setattr(chatbot.settings, "AI_PROVIDER", "")
@@ -624,14 +651,19 @@ async def test_chat_response_does_not_contain_api_key(admin_client, monkeypatch)
         ),
     )
 
-    response = await admin_client.post("/chat", json={"message": "hello"})
+    session_id = await grant_chat_consent("hello")
+    response = await admin_client.post(
+        "/chat", json={"message": "hello", "session_id": session_id}
+    )
     assert response.status_code == 200, response.text
     body_text = response.text
     assert "sk-ant-test-not-real-key" not in body_text
     assert "sk-ant-" not in body_text
 
 
-async def test_provider_error_details_do_not_leak_key_for_401(admin_client, monkeypatch):
+async def test_provider_error_details_do_not_leak_key_for_401(
+    admin_client, monkeypatch, grant_chat_consent
+):
     import chatbot
 
     monkeypatch.setattr(chatbot.settings, "AI_PROVIDER", "")
@@ -644,6 +676,9 @@ async def test_provider_error_details_do_not_leak_key_for_401(admin_client, monk
         ),
     )
 
-    response = await admin_client.post("/chat", json={"message": "hello"})
+    session_id = await grant_chat_consent("hello")
+    response = await admin_client.post(
+        "/chat", json={"message": "hello", "session_id": session_id}
+    )
     assert response.status_code == 502
     assert "sk-ant-test-not-real-key" not in response.text

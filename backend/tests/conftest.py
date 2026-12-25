@@ -91,3 +91,30 @@ async def admin_client(client: httpx.AsyncClient, tokens):
 async def user_client(client: httpx.AsyncClient, tokens):
     client.headers["Authorization"] = f"Bearer {tokens['user']}"
     return client
+
+
+@pytest.fixture()
+def cloud_consent(monkeypatch):
+    """Enable the cloud evidence master switch and return the consent manager."""
+    import chatbot
+    from consent import cloud_consent_manager
+
+    monkeypatch.setattr(chatbot.settings, "CLOUD_EVIDENCE_TRANSMISSION_ENABLED", True)
+    return cloud_consent_manager
+
+
+@pytest.fixture()
+def grant_chat_consent(admin_client, cloud_consent):
+    """Create a chat session, then grant explicit consent for that investigation."""
+
+    async def _grant(message: str, capture_id=None) -> str:
+        payload = {"message": message}
+        if capture_id:
+            payload["capture_id"] = capture_id
+        seed = await admin_client.post("/chat", json=payload)
+        assert seed.status_code == 200, seed.text
+        session_id = seed.json()["session_id"]
+        cloud_consent.grant(session_id, "anthropic")
+        return session_id
+
+    return _grant

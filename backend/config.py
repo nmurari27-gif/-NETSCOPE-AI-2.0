@@ -75,6 +75,9 @@ class Settings(BaseSettings):
     # AI Provider Selection
     AI_PROVIDER: str = ""
 
+    # Cloud evidence consent safeguard (disabled by default until explicit user consent exists)
+    CLOUD_EVIDENCE_TRANSMISSION_ENABLED: bool = False
+
     # Anthropic Claude API
     ANTHROPIC_API_KEY: str = ""
     ANTHROPIC_MODEL: str = "claude-sonnet-4-5"
