@@ -192,6 +192,58 @@ class ChatSessionSummaryResponse(BaseModel):
 
 
 # ==============================================================================
+# Cloud AI Preview and Consent Schemas (Phase 2B.3)
+# ==============================================================================
+
+class CloudUsageStats(BaseModel):
+    requests_last_minute: int = 0
+    requests_today: int = 0
+    requests_per_minute: Optional[int] = None
+    requests_per_day: Optional[int] = None
+
+
+class CloudPrivacyStatusResponse(BaseModel):
+    cloud_configured: bool
+    provider: Optional[str] = None
+    model: Optional[str] = None
+    approval_required: bool = True
+    privacy_warning: Optional[str] = None
+    configuration_error: Optional[str] = None
+    usage: Optional[CloudUsageStats] = None
+
+
+class CloudPreviewMessage(BaseModel):
+    role: str
+    content: str
+
+
+class CloudEvidencePreviewResponse(BaseModel):
+    session_id: str
+    provider: str
+    model: str
+    privacy_warning: str
+    preview_digest: str
+    sanitized_messages: List[CloudPreviewMessage] = []
+    sanitized_context: str
+    max_output_tokens: int
+    notice: str
+
+
+class CloudConsentRequest(BaseModel):
+    session_id: str = Field(min_length=1, max_length=64)
+    provider: Optional[str] = Field(default=None, max_length=32)
+    preview_digest: str = Field(min_length=16, max_length=128)
+    approve: bool
+
+
+class CloudConsentResponse(BaseModel):
+    session_id: str
+    provider: str
+    status: Literal["approved", "rejected"]
+    message: str
+
+
+# ==============================================================================
 # Packet Capture Analysis Schemas
 # ==============================================================================
 

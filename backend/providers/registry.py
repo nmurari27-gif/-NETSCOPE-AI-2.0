@@ -5,6 +5,7 @@ from __future__ import annotations
 from .anthropic_provider import AnthropicProvider
 from .base import BaseProvider
 from .errors import ProviderNotConfiguredError
+from .gemini_provider import GeminiProvider
 from .noop_provider import NoOpProvider
 
 
@@ -28,8 +29,16 @@ def get_active_provider(settings) -> BaseProvider:
             )
         return AnthropicProvider(settings)
 
+    if requested_provider == "gemini":
+        if not _has_gemini_key(settings):
+            raise ProviderNotConfiguredError(
+                "AI_PROVIDER=gemini is configured, but GEMINI_API_KEY is empty"
+            )
+        return GeminiProvider(settings)
+
     if requested_provider == "":
         # Implicit legacy case: no explicit provider selected, but Anthropic key exists.
+        # Gemini is only used when AI_PROVIDER=gemini is set explicitly.
         if _has_anthropic_key(settings):
             return AnthropicProvider(settings)
         return NoOpProvider()
@@ -42,6 +51,10 @@ def get_active_provider(settings) -> BaseProvider:
 
 def _has_anthropic_key(settings) -> bool:
     return bool((settings.ANTHROPIC_API_KEY or "").strip())
+
+
+def _has_gemini_key(settings) -> bool:
+    return bool((getattr(settings, "GEMINI_API_KEY", "") or "").strip())
 
 
 def get_provider_id(provider: BaseProvider) -> str:

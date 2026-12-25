@@ -518,7 +518,7 @@ async def test_no_cloud_transmission_without_consent(admin_client, monkeypatch, 
     assert messages[0]["content"] == "summarize the traffic"
 
     assert "privacy.cloud_evidence_blocked" in caplog.text
-    assert "reason=transmission_disabled" in caplog.text
+    assert "reason=consent_required" in caplog.text
     assert capture_id not in caplog.text
     assert original_ip not in caplog.text
     assert "sample_capture.pcap" not in caplog.text

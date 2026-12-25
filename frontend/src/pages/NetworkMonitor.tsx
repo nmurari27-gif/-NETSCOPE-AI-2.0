@@ -25,6 +25,8 @@ import {
   NetworkPacket,
   ScanJobResponse,
   ChatMessageResponse,
+  CloudPrivacyStatusResponse,
+  CloudEvidencePreviewResponse,
   formatBytes,
 } from '../types';
 import { api } from '../services/api';
@@ -120,6 +122,14 @@ export const NetworkMonitor: React.FC<NetworkMonitorProps> = ({
   const [chatInput, setChatInput] = useState<string>('');
   const [chatLoading, setChatLoading] = useState<boolean>(false);
   const [chatError, setChatError] = useState<string | null>(null);
+  const [cloudStatus, setCloudStatus] = useState<CloudPrivacyStatusResponse | null>(null);
+  const [cloudPreview, setCloudPreview] = useState<CloudEvidencePreviewResponse | null>(null);
+  const [pendingCloudRequest, setPendingCloudRequest] = useState<{
+    message: string;
+    tempId: number;
+    captureId?: string;
+    selectedPacketId?: number;
+  } | null>(null);
   const chatMessagesEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -132,6 +142,28 @@ export const NetworkMonitor: React.FC<NetworkMonitorProps> = ({
       }
     };
   }, []);
+
+  // Cloud AI is optional: any status failure keeps chat in local-only mode.
+  useEffect(() => {
+    let cancelled = false;
+    if (!currentUser || !apiOnline) {
+      setCloudStatus(null);
+      return () => {
+        cancelled = true;
+      };
+    }
+    api
+      .getCloudStatus()
+      .then((status) => {
+        if (!cancelled) setCloudStatus(status);
+      })
+      .catch(() => {
+        if (!cancelled) setCloudStatus(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser, apiOnline]);
 
   // Keep selectedInterface valid whenever interfaces list updates
   useEffect(() => {
@@ -488,7 +520,7 @@ export const NetworkMonitor: React.FC<NetworkMonitorProps> = ({
 
   const handleSendMessage = async (textToSend?: string, overridePacketId?: number) => {
     const message = (textToSend || chatInput).trim();
-    if (!message || chatLoading) return;
+    if (!message || chatLoading || cloudPreview) return;
 
     if (!currentUser) {
       setChatError('Authentication required. Sign in via Topbar to interact with Netscope AI.');
@@ -511,12 +543,38 @@ export const NetworkMonitor: React.FC<NetworkMonitorProps> = ({
     setChatLoading(true);
 
     const effectivePacketId = overridePacketId ?? selectedPacket?.capturePacketId;
+    const captureId = activeCaptureId || undefined;
 
     try {
+      if (cloudStatus?.cloud_configured) {
+        // Show the exact sanitized request before anything is sent to the cloud provider.
+        const preview = await api.previewCloudEvidence({
+          message,
+          session_id: chatSessionId || undefined,
+          capture_id: captureId,
+          selected_packet_id: effectivePacketId,
+        });
+        if (!mountedRef.current) return;
+        setChatSessionId(preview.session_id);
+        try {
+          localStorage.setItem(CHAT_SESSION_STORAGE_KEY, preview.session_id);
+        } catch {
+          // ignore storage errors
+        }
+        setPendingCloudRequest({
+          message,
+          tempId,
+          captureId,
+          selectedPacketId: effectivePacketId,
+        });
+        setCloudPreview(preview);
+        return;
+      }
+
       const response = await api.sendChatMessage({
         message,
         session_id: chatSessionId || undefined,
-        capture_id: activeCaptureId || undefined,
+        capture_id: captureId,
         selected_packet_id: effectivePacketId,
       });
 
@@ -531,6 +589,88 @@ export const NetworkMonitor: React.FC<NetworkMonitorProps> = ({
     } catch (err: unknown) {
       if (!mountedRef.current) return;
       setChatMessages((prev) => prev.filter((m) => m.id !== tempId));
+      setChatError(err instanceof Error ? err.message : 'Error communicating with AI assistant.');
+    } finally {
+      if (mountedRef.current) setChatLoading(false);
+    }
+  };
+
+  const completePendingChat = async (
+    pending: { message: string; tempId: number; captureId?: string; selectedPacketId?: number },
+    sessionId: string
+  ) => {
+    const response = await api.sendChatMessage({
+      message: pending.message,
+      session_id: sessionId,
+      capture_id: pending.captureId,
+      selected_packet_id: pending.selectedPacketId,
+    });
+    if (!mountedRef.current) return;
+    setChatSessionId(response.session_id);
+    try {
+      localStorage.setItem(CHAT_SESSION_STORAGE_KEY, response.session_id);
+    } catch {
+      // ignore storage errors
+    }
+    setChatMessages((prev) => [...prev, response.message]);
+  };
+
+  const handleApproveCloudTransmission = async () => {
+    if (!cloudPreview || !pendingCloudRequest || chatLoading) return;
+    const preview = cloudPreview;
+    const pending = pendingCloudRequest;
+    setChatLoading(true);
+    setChatError(null);
+    try {
+      await api.submitCloudConsent({
+        session_id: preview.session_id,
+        provider: preview.provider,
+        preview_digest: preview.preview_digest,
+        approve: true,
+      });
+      await completePendingChat(pending, preview.session_id);
+      if (!mountedRef.current) return;
+      setCloudPreview(null);
+      setPendingCloudRequest(null);
+    } catch (err: unknown) {
+      if (!mountedRef.current) return;
+      setChatMessages((prev) => prev.filter((m) => m.id !== pending.tempId));
+      setCloudPreview(null);
+      setPendingCloudRequest(null);
+      setChatError(
+        err instanceof Error ? err.message : 'Unable to send approved evidence to the cloud provider.'
+      );
+    } finally {
+      if (mountedRef.current) setChatLoading(false);
+    }
+  };
+
+  const handleRejectCloudTransmission = async () => {
+    if (!cloudPreview || !pendingCloudRequest || chatLoading) return;
+    const preview = cloudPreview;
+    const pending = pendingCloudRequest;
+    setChatLoading(true);
+    setChatError(null);
+    try {
+      try {
+        await api.submitCloudConsent({
+          session_id: preview.session_id,
+          provider: preview.provider,
+          preview_digest: preview.preview_digest,
+          approve: false,
+        });
+      } catch {
+        // Rejection is local; continue with local analysis even if the revoke call fails.
+      }
+      await completePendingChat(pending, preview.session_id);
+      if (!mountedRef.current) return;
+      setCloudPreview(null);
+      setPendingCloudRequest(null);
+    } catch (err: unknown) {
+      if (!mountedRef.current) return;
+      setChatMessages((prev) => prev.filter((m) => m.id !== pending.tempId));
+      setCloudPreview(null);
+      setPendingCloudRequest(null);
       setChatError(err instanceof Error ? err.message : 'Error communicating with AI assistant.');
     } finally {
       if (mountedRef.current) setChatLoading(false);
@@ -568,7 +708,7 @@ Is this normal traffic or does it indicate potential suspicious activity?`;
 
   const tcpCount = activeSummary?.tcp_stats.total_packets ?? 0;
   const udpCount = activeSummary?.udp_stats.total_packets ?? 0;
-  const chatDisabled = !currentUser || !apiOnline || chatLoading;
+  const chatDisabled = !currentUser || !apiOnline || chatLoading || Boolean(cloudPreview);
 
   return (
     <>
@@ -1322,6 +1462,28 @@ Is this normal traffic or does it indicate potential suspicious activity?`;
                     {activeSummary.filename}
                   </span>
                 )}
+                {currentUser && apiOnline && cloudStatus && (
+                  <span
+                    className={`badge ${
+                      cloudStatus.cloud_configured ? 'badge-info' : 'badge-neutral'
+                    }`}
+                    style={{ textTransform: 'none' }}
+                    title={
+                      cloudStatus.cloud_configured
+                        ? cloudStatus.privacy_warning ?? 'Cloud AI requires explicit preview approval.'
+                        : cloudStatus.configuration_error ??
+                          'Cloud AI is not configured. Local analysis is available.'
+                    }
+                  >
+                    {cloudStatus.cloud_configured
+                      ? `Cloud: ${cloudStatus.provider ?? 'AI'}${
+                          cloudStatus.model ? ` · ${cloudStatus.model}` : ''
+                        }`
+                      : cloudStatus.configuration_error
+                        ? 'Cloud: configuration error'
+                        : 'Local analysis'}
+                  </span>
+                )}
               </div>
               <span
                 className={`badge ${currentUser && apiOnline ? 'badge-success' : 'badge-neutral'}`}
@@ -1363,6 +1525,72 @@ Is this normal traffic or does it indicate potential suspicious activity?`;
               )}
               <div ref={chatMessagesEndRef} />
             </div>
+
+            {cloudPreview && (
+              <section
+                className="cloud-preview-panel"
+                aria-label="Cloud evidence preview and consent"
+              >
+                <div className="cloud-preview-header">
+                  <strong
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      fontSize: '12.5px',
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    <ShieldAlert size={14} />
+                    Review before sending to cloud AI
+                  </strong>
+                  <span className="badge badge-neutral">
+                    {cloudPreview.provider} · {cloudPreview.model}
+                  </span>
+                </div>
+
+                <div className="cloud-preview-warning">{cloudPreview.privacy_warning}</div>
+
+                <div>
+                  <div className="cloud-preview-label">Sanitized prompt and history</div>
+                  <div className="cloud-preview-content">
+                    {cloudPreview.sanitized_messages.map((msg, idx) => (
+                      <div key={idx} style={{ marginBottom: '4px' }}>
+                        <strong>{msg.role}:</strong> {msg.content}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="cloud-preview-label">Sanitized investigation context</div>
+                  <pre className="cloud-preview-context">{cloudPreview.sanitized_context}</pre>
+                </div>
+
+                <p className="cloud-preview-notice">
+                  {cloudPreview.notice} No raw PCAP files or credentials are sent.
+                </p>
+
+                <div className="cloud-preview-actions">
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => void handleRejectCloudTransmission()}
+                    disabled={chatLoading}
+                  >
+                    Reject · Use Local Analysis
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => void handleApproveCloudTransmission()}
+                    disabled={chatLoading}
+                  >
+                    Approve &amp; Send
+                  </button>
+                </div>
+              </section>
+            )}
 
             <div className="chat-chips-row">
               {[

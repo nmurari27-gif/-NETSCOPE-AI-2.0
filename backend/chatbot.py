@@ -11,19 +11,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from auth import get_current_user, limiter
+from cloud_context import (
+    CLOUD_PREVIEW_NOTICE,
+    build_cloud_request,
+    get_privacy_warning,
+    get_provider_model,
+)
 from config import settings
 from consent import cloud_consent_manager
 from database import get_db
 from models import CapturePacket, ChatMessage, ChatSession, PacketCapture, User
-from privacy import (
-    CLOUD_CONSENT_REQUIRED,
-    EvidenceSanitizer,
-    compose_trusted_system_prompt,
-    compute_evidence_digest,
-    log_privacy_event,
-    render_untrusted_evidence,
-    sanitize_history_messages,
-)
+from privacy import CLOUD_CONSENT_REQUIRED, log_privacy_event
 from providers import registry
 from providers import (
     AIRequest,
@@ -41,7 +39,14 @@ from schemas import (
     ChatRequest,
     ChatResponse,
     ChatSessionSummaryResponse,
+    CloudConsentRequest,
+    CloudConsentResponse,
+    CloudEvidencePreviewResponse,
+    CloudPreviewMessage,
+    CloudPrivacyStatusResponse,
+    CloudUsageStats,
 )
+from usage import gemini_usage_limiter
 
 router = APIRouter(prefix="/chat", tags=["chatbot"])
 privacy_logger = logging.getLogger("netscope.privacy")
@@ -429,61 +434,58 @@ async def send_chat_message(
     if is_noop:
         reply_text = _local_fallback()
     else:
-        sanitizer = EvidenceSanitizer(
+        provider_id = provider.provider_id()
+        cloud_request = build_cloud_request(
+            provider_id=provider_id,
+            settings=settings,
             investigation_id=session.id,
-            known_secrets=(
-                settings.ANTHROPIC_API_KEY,
-                settings.JWT_SECRET,
-                settings.ADMIN_SECRET_KEY,
-            ),
-        )
-        sanitized_evidence = sanitizer.sanitize_capture_context(
+            system_instructions=SYSTEM_PROMPT,
+            raw_messages=anthropic_payload,
             capture_row=capture_row,
             summary=capture_summary,
             selected_pkt=selected_pkt,
             relevant_packets=relevant_packets,
         )
-        evidence_digest = compute_evidence_digest(sanitized_evidence)
-        consent_granted = bool(settings.CLOUD_EVIDENCE_TRANSMISSION_ENABLED) and cloud_consent_manager.is_granted(
+        # Consent must match the exact sanitized preview digest, investigation and provider.
+        consent_granted = cloud_consent_manager.is_granted(
             session.id,
-            provider.provider_id(),
-            evidence_digest,
+            provider_id,
+            cloud_request.preview_digest,
         )
 
         if not consent_granted:
-            reason = (
-                "consent_required"
-                if settings.CLOUD_EVIDENCE_TRANSMISSION_ENABLED
-                else "transmission_disabled"
-            )
             log_privacy_event(
                 privacy_logger,
                 "cloud_evidence_blocked",
-                provider=provider.provider_id(),
-                reason=reason,
-                item_count=len(sanitized_evidence.get("sample_packets", [])),
+                provider=provider_id,
+                reason="consent_required",
+                item_count=len(cloud_request.messages),
             )
             reply_text = _append_cloud_consent_note(_local_fallback())
         else:
+            # Approval is single-use for this exact preview digest.
+            cloud_consent_manager.revoke(session.id)
             log_privacy_event(
                 privacy_logger,
                 "cloud_evidence_authorized",
-                provider=provider.provider_id(),
+                provider=provider_id,
                 reason="consent_granted",
-                item_count=len(sanitized_evidence.get("sample_packets", [])),
+                item_count=len(cloud_request.messages),
             )
-            rendered_evidence = render_untrusted_evidence(sanitized_evidence)
-            effective_system_prompt = compose_trusted_system_prompt(SYSTEM_PROMPT, rendered_evidence)
-            cloud_messages = sanitize_history_messages(anthropic_payload, sanitizer)
+            provider_error_label = (
+                "Anthropic API Error" if provider_id == "anthropic" else "Gemini API Error"
+            )
             try:
                 request = AIRequest(
-                    provider=provider.provider_id(),
-                    model=settings.ANTHROPIC_MODEL,
-                    system_prompt=effective_system_prompt,
-                    messages=cloud_messages,
-                    max_output_tokens=1500,
+                    provider=provider_id,
+                    model=cloud_request.model,
+                    system_prompt=cloud_request.system_prompt,
+                    messages=cloud_request.messages,
+                    max_output_tokens=cloud_request.max_output_tokens,
                 )
-                response = await provider.send_request(request, settings.ANTHROPIC_TIMEOUT_SECONDS)
+                response = await provider.send_request(
+                    request, _provider_timeout_seconds(provider_id)
+                )
                 reply_text = response.text
                 if not reply_text:
                     reply_text = _local_fallback()
@@ -520,7 +522,7 @@ async def send_chat_message(
             except (ProviderTimeoutError, ProviderUnavailableError, ProviderError) as exc:
                 raise HTTPException(
                     status_code=status.HTTP_502_BAD_GATEWAY,
-                    detail=f"Cloud AI provider error: Anthropic API Error: {exc.message}",
+                    detail=f"Cloud AI provider error: {provider_error_label}: {exc.message}",
                 )
             except Exception as exc:
                 raise HTTPException(
@@ -573,6 +575,194 @@ def _append_cloud_consent_note(reply_text: str) -> str:
     if not reply_text:
         return note
     return f"{reply_text}{note}"
+
+
+def _provider_timeout_seconds(provider_id: str) -> float:
+    if provider_id == "gemini":
+        return float(settings.GEMINI_TIMEOUT_SECONDS)
+    return float(settings.ANTHROPIC_TIMEOUT_SECONDS)
+
+
+@router.get("/cloud/status", response_model=CloudPrivacyStatusResponse)
+async def get_cloud_privacy_status(current_user: User = Depends(get_current_user)):
+    try:
+        provider = registry.get_active_provider(settings)
+    except ProviderNotConfiguredError as exc:
+        return CloudPrivacyStatusResponse(
+            cloud_configured=False,
+            approval_required=True,
+            configuration_error=exc.message,
+        )
+    provider_id = provider.provider_id()
+    if provider_id == "noop":
+        return CloudPrivacyStatusResponse(cloud_configured=False, approval_required=True)
+
+    status_response = CloudPrivacyStatusResponse(
+        cloud_configured=True,
+        provider=provider_id,
+        model=get_provider_model(settings, provider_id),
+        approval_required=True,
+        privacy_warning=get_privacy_warning(provider_id),
+    )
+    if provider_id == "gemini":
+        snapshot = gemini_usage_limiter.snapshot(
+            settings.GEMINI_REQUESTS_PER_MINUTE,
+            settings.GEMINI_REQUESTS_PER_DAY,
+        )
+        status_response.usage = CloudUsageStats(**snapshot)
+    return status_response
+
+
+@router.post("/cloud/preview", response_model=CloudEvidencePreviewResponse)
+async def preview_cloud_evidence(
+    body: ChatRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        provider = registry.get_active_provider(settings)
+    except ProviderNotConfiguredError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Cloud AI configuration error: {exc.message}",
+        )
+    provider_id = provider.provider_id()
+    if provider_id == "noop":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="No cloud AI provider is configured for this installation.",
+        )
+
+    session: Optional[ChatSession] = None
+    if body.session_id:
+        result = await db.execute(select(ChatSession).where(ChatSession.id == body.session_id))
+        session = result.scalar_one_or_none()
+        if not session:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Chat session '{body.session_id}' not found",
+            )
+        if session.user_id != current_user.id and not current_user.is_admin:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access forbidden: you do not own this chat session",
+            )
+
+    capture_row, capture_summary, selected_pkt, relevant_packets = await _resolve_capture_and_packets(
+        db=db,
+        current_user=current_user,
+        capture_id=body.capture_id,
+        selected_packet_id=body.selected_packet_id,
+        user_message=body.message,
+    )
+
+    if session is None:
+        title = body.message[:50].strip()
+        if len(body.message) > 50:
+            title += "..."
+        session = ChatSession(
+            id=uuid4().hex,
+            user_id=current_user.id,
+            title=title or "Network Investigation",
+            created_at=datetime.now(timezone.utc),
+            updated_at=datetime.now(timezone.utc),
+        )
+        db.add(session)
+    session_id = session.id
+    await db.commit()
+
+    history_res = await db.execute(
+        select(ChatMessage)
+        .where(ChatMessage.session_id == session_id)
+        .order_by(ChatMessage.created_at.asc(), ChatMessage.id.asc())
+    )
+    stored_messages = list(history_res.scalars().all())
+    raw_messages = [{"role": m.role, "content": m.content} for m in stored_messages]
+    raw_messages.append({"role": "user", "content": body.message.strip()})
+    max_msgs = settings.CHAT_HISTORY_MAX_MESSAGES
+    if max_msgs and len(raw_messages) > max_msgs:
+        raw_messages = raw_messages[-max_msgs:]
+
+    cloud_request = build_cloud_request(
+        provider_id=provider_id,
+        settings=settings,
+        investigation_id=session_id,
+        system_instructions=SYSTEM_PROMPT,
+        raw_messages=raw_messages,
+        capture_row=capture_row,
+        summary=capture_summary,
+        selected_pkt=selected_pkt,
+        relevant_packets=relevant_packets,
+    )
+    return CloudEvidencePreviewResponse(
+        session_id=session_id,
+        provider=cloud_request.provider,
+        model=cloud_request.model,
+        privacy_warning=cloud_request.privacy_warning,
+        preview_digest=cloud_request.preview_digest,
+        sanitized_messages=[
+            CloudPreviewMessage(role=m["role"], content=m["content"])
+            for m in cloud_request.messages
+        ],
+        sanitized_context=cloud_request.rendered_evidence,
+        max_output_tokens=cloud_request.max_output_tokens,
+        notice=CLOUD_PREVIEW_NOTICE,
+    )
+
+
+@router.post("/cloud/consent", response_model=CloudConsentResponse)
+async def decide_cloud_consent(
+    body: CloudConsentRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(select(ChatSession).where(ChatSession.id == body.session_id))
+    session = result.scalar_one_or_none()
+    if not session:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Chat session '{body.session_id}' not found",
+        )
+    if session.user_id != current_user.id and not current_user.is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access forbidden: you do not own this chat session",
+        )
+
+    try:
+        provider = registry.get_active_provider(settings)
+    except ProviderNotConfiguredError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Cloud AI configuration error: {exc.message}",
+        )
+    provider_id = provider.provider_id()
+    if provider_id == "noop":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="No cloud AI provider is configured for this installation.",
+        )
+    if body.provider and body.provider.strip().lower() != provider_id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cloud provider changed. Generate a new preview for '{provider_id}'.",
+        )
+
+    if body.approve:
+        cloud_consent_manager.grant(session.id, provider_id, preview_digest=body.preview_digest)
+        return CloudConsentResponse(
+            session_id=session.id,
+            provider=provider_id,
+            status="approved",
+            message="Transmission approved for this exact sanitized preview.",
+        )
+    cloud_consent_manager.revoke(session.id)
+    return CloudConsentResponse(
+        session_id=session.id,
+        provider=provider_id,
+        status="rejected",
+        message="Transmission rejected. Local network analysis remains available.",
+    )
 
 
 @router.get("/sessions", response_model=List[ChatSessionSummaryResponse])

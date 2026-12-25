@@ -118,6 +118,55 @@ export interface ChatHistoryResponse {
   messages: ChatMessageResponse[];
 }
 
+// Cloud AI Preview & Consent Models
+export interface CloudUsageStats {
+  requests_last_minute: number;
+  requests_today: number;
+  requests_per_minute?: number | null;
+  requests_per_day?: number | null;
+}
+
+export interface CloudPrivacyStatusResponse {
+  cloud_configured: boolean;
+  provider?: string | null;
+  model?: string | null;
+  approval_required: boolean;
+  privacy_warning?: string | null;
+  configuration_error?: string | null;
+  usage?: CloudUsageStats | null;
+}
+
+export interface CloudPreviewMessage {
+  role: string;
+  content: string;
+}
+
+export interface CloudEvidencePreviewResponse {
+  session_id: string;
+  provider: string;
+  model: string;
+  privacy_warning: string;
+  preview_digest: string;
+  sanitized_messages: CloudPreviewMessage[];
+  sanitized_context: string;
+  max_output_tokens: number;
+  notice: string;
+}
+
+export interface CloudConsentRequest {
+  session_id: string;
+  provider?: string;
+  preview_digest: string;
+  approve: boolean;
+}
+
+export interface CloudConsentResponse {
+  session_id: string;
+  provider: string;
+  status: 'approved' | 'rejected';
+  message: string;
+}
+
 // Network Monitor & Packet Models
 export type PacketProtocol =
   | 'TCP'

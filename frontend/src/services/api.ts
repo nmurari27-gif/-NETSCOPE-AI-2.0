@@ -11,6 +11,10 @@ import {
   ChatResponse,
   ChatSessionSummaryResponse,
   ChatHistoryResponse,
+  CloudPrivacyStatusResponse,
+  CloudEvidencePreviewResponse,
+  CloudConsentRequest,
+  CloudConsentResponse,
   NetworkPacket,
   CaptureEngineStatus,
   CaptureAnalysisResponse,
@@ -382,6 +386,31 @@ class ApiClient {
       `/chat/${encodeURIComponent(sessionId)}/history`,
       { method: 'GET', signal }
     );
+  }
+
+  public getCloudStatus(signal?: AbortSignal): Promise<CloudPrivacyStatusResponse> {
+    return this.request<CloudPrivacyStatusResponse>('/chat/cloud/status', {
+      method: 'GET',
+      signal,
+    });
+  }
+
+  public previewCloudEvidence(body: ChatRequest): Promise<CloudEvidencePreviewResponse> {
+    return this.request<CloudEvidencePreviewResponse>(
+      '/chat/cloud/preview',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+      30000
+    );
+  }
+
+  public submitCloudConsent(body: CloudConsentRequest): Promise<CloudConsentResponse> {
+    return this.request<CloudConsentResponse>('/chat/cloud/consent', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
   }
 
   // Packet Capture Analysis

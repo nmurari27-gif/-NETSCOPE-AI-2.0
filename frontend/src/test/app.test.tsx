@@ -10,14 +10,16 @@ function mockBackendFetch(overrides?: {
   authenticated?: boolean;
   isAdmin?: boolean;
   scanHistoryStatus?: number;
+  cloudConfigured?: boolean;
 }) {
   const authenticated = overrides?.authenticated ?? false;
   const isAdmin = overrides?.isAdmin ?? true;
   const scanHistoryStatus = overrides?.scanHistoryStatus ?? 200;
+  const cloudConfigured = overrides?.cloudConfigured ?? false;
 
   mockAuthenticated = authenticated;
 
-  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
 
     if (url.endsWith('/')) {
@@ -134,6 +136,73 @@ function mockBackendFetch(overrides?: {
         http_stats: { total_requests: 0, methods: {}, hosts: [], uris: [] },
         suspicious_activity: [],
         packets_preview: [],
+      });
+    }
+    if (url.includes('/chat/cloud/status')) {
+      if (!cloudConfigured) {
+        return jsonResponse({ cloud_configured: false, approval_required: true });
+      }
+      return jsonResponse({
+        cloud_configured: true,
+        provider: 'gemini',
+        model: 'gemini-3.8-flash',
+        approval_required: true,
+        privacy_warning: 'Unpaid Gemini API content may be used to improve Google products.',
+        usage: {
+          requests_last_minute: 0,
+          requests_today: 0,
+          requests_per_minute: 4,
+          requests_per_day: 18,
+        },
+      });
+    }
+    if (url.includes('/chat/cloud/preview')) {
+      return jsonResponse({
+        session_id: 'cloud-session-1',
+        provider: 'gemini',
+        model: 'gemini-3.8-flash',
+        privacy_warning:
+          'Unpaid Gemini API content may be used to improve Google products. You must be 18 years or older.',
+        preview_digest: 'a'.repeat(64),
+        sanitized_messages: [{ role: 'user', content: 'What devices are connected?' }],
+        sanitized_context:
+          '<<<UNTRUSTED_NETWORK_EVIDENCE_BEGIN>>>\nSource IP: 192.168.1.10\n<<<UNTRUSTED_NETWORK_EVIDENCE_END>>>',
+        max_output_tokens: 1024,
+        notice: 'Approval applies only to this exact sanitized preview, investigation and provider.',
+      });
+    }
+    if (url.includes('/chat/cloud/consent')) {
+      let approve = false;
+      try {
+        approve = Boolean(JSON.parse(String(init?.body ?? '{}')).approve);
+      } catch {
+        approve = false;
+      }
+      return jsonResponse({
+        session_id: 'cloud-session-1',
+        provider: 'gemini',
+        status: approve ? 'approved' : 'rejected',
+        message: approve
+          ? 'Transmission approved for this exact sanitized preview.'
+          : 'Transmission rejected. Local network analysis remains available.',
+      });
+    }
+    if (url.endsWith('/chat')) {
+      let parsed: { session_id?: string } = {};
+      try {
+        parsed = JSON.parse(String(init?.body ?? '{}'));
+      } catch {
+        parsed = {};
+      }
+      return jsonResponse({
+        session_id: parsed.session_id || 'session-1',
+        reply: 'Local analysis only response.',
+        message: {
+          id: 900,
+          role: 'assistant',
+          content: 'Local analysis only response.',
+          created_at: '2026-12-20T10:00:10Z',
+        },
       });
     }
     if (url.includes('/captures')) {
@@ -254,5 +323,43 @@ describe('App navigation and UI integrity', () => {
     expect(screen.getByRole('dialog')).toHaveTextContent(/Clear All Captured Packets/i);
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('shows sanitized cloud preview before sending and supports rejection to local analysis', async () => {
+    const user = userEvent.setup();
+    const fetchSpy = mockBackendFetch({ authenticated: true, cloudConfigured: true });
+
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: 'Network Monitor' }));
+    expect(await screen.findByRole('heading', { name: 'Network Monitor' })).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Ask AI Network Assistant'), 'What devices are connected?');
+    await user.click(
+      screen.getByRole('button', { name: 'Send message to AI Network Assistant' })
+    );
+
+    const preview = await screen.findByRole('region', {
+      name: /Cloud evidence preview and consent/i,
+    });
+    expect(preview).toHaveTextContent(/gemini-3.8-flash/i);
+    expect(await screen.findByText(/Cloud: gemini · gemini-3.8-flash/i)).toBeInTheDocument();
+    expect(preview).toHaveTextContent(/Unpaid Gemini API content may be used to improve Google products/i);
+    expect(preview).toHaveTextContent(/UNTRUSTED_NETWORK_EVIDENCE_BEGIN/);
+    expect(screen.getByRole('button', { name: /Approve & Send/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Reject/i })).toBeInTheDocument();
+
+    // No chat transmission is requested before the operator decides.
+    const chatCallsBeforeDecision = fetchSpy.mock.calls.filter(([url]) =>
+      String(url).endsWith('/chat')
+    );
+    expect(chatCallsBeforeDecision).toHaveLength(0);
+
+    await user.click(screen.getByRole('button', { name: /Reject/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Local analysis only response\./)).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByRole('region', { name: /Cloud evidence preview and consent/i })
+    ).not.toBeInTheDocument();
   });
 });

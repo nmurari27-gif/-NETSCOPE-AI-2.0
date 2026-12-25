@@ -4,7 +4,7 @@ import math
 import re
 from pathlib import Path
 from typing import List, Optional, Union
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -72,16 +72,27 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
 
-    # AI Provider Selection
+    # AI Provider Selection (empty, "anthropic", or "gemini")
     AI_PROVIDER: str = ""
 
-    # Cloud evidence consent safeguard (disabled by default until explicit user consent exists)
+    # Legacy Phase 2B.2 installation switch. Cloud evidence transmission now requires
+    # explicit per-preview user approval; this field is kept for config compatibility.
     CLOUD_EVIDENCE_TRANSMISSION_ENABLED: bool = False
 
     # Anthropic Claude API
     ANTHROPIC_API_KEY: str = ""
     ANTHROPIC_MODEL: str = "claude-sonnet-4-5"
     ANTHROPIC_TIMEOUT_SECONDS: float = 30.0
+
+    # Google Gemini API (BYOK: user-supplied key in backend/.env only)
+    GEMINI_API_KEY: str = ""
+    GEMINI_MODEL: str = "gemini-3.8-flash"
+    GEMINI_TIMEOUT_SECONDS: float = Field(default=30.0, ge=1.0, le=120.0)
+    GEMINI_MAX_OUTPUT_TOKENS: int = Field(default=1024, ge=64, le=8192)
+    GEMINI_MAX_CONTEXT_CHARS: int = Field(default=12000, ge=500, le=200000)
+    # Conservative installation-level free-tier limits (defaults: 4 RPM / 18 RPD).
+    GEMINI_REQUESTS_PER_MINUTE: int = Field(default=4, ge=1, le=1000)
+    GEMINI_REQUESTS_PER_DAY: int = Field(default=18, ge=1, le=100000)
 
     # Chatbot Context Bounds
     CHAT_HISTORY_MAX_MESSAGES: int = 40
@@ -163,6 +174,19 @@ class Settings(BaseSettings):
         clean = (v or "").strip()
         return clean or "claude-sonnet-4-5"
 
+    @field_validator("GEMINI_MODEL")
+    @classmethod
+    def validate_gemini_model(cls, v: str) -> str:
+        clean = (v or "").strip()
+        if not clean:
+            return "gemini-3.8-flash"
+        if not re.match(r"^gemini-[A-Za-z0-9._-]+$", clean):
+            raise ValueError(
+                "GEMINI_MODEL must be a Gemini model name such as gemini-3.8-flash "
+                "or gemini-3.5-flash-lite"
+            )
+        return clean
+
     @field_validator("JWT_SECRET")
     @classmethod
     def validate_jwt_secret(cls, v: str) -> str:
@@ -233,8 +257,8 @@ class Settings(BaseSettings):
                 raise ValueError("Wildcard CORS_ORIGINS ('*') is not permitted when APP_ENV=production")
             if not self.COOKIE_SECURE:
                 raise ValueError("COOKIE_SECURE must be true when APP_ENV=production")
-        if self.AI_PROVIDER.strip().lower() not in {"", "anthropic"}:
-            raise ValueError("AI_PROVIDER must be empty or 'anthropic' in this phase")
+        if self.AI_PROVIDER.strip().lower() not in {"", "anthropic", "gemini"}:
+            raise ValueError("AI_PROVIDER must be empty, 'anthropic', or 'gemini'")
         return self
 
     model_config = SettingsConfigDict(

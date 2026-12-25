@@ -15,6 +15,7 @@ ADMIN_INVITE = "NETSCOPE-" + secrets.token_hex(8).upper()
 JWT_SECRET = secrets.token_hex(32)
 ADMIN_SECRET = secrets.token_hex(32)
 TEST_DB_FILE = BACKEND_DIR / "test_netscope.db"
+TEST_USAGE_DB_FILE = BACKEND_DIR / "test_netscope_usage.db"
 
 os.environ["APP_ENV"] = "test"
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///./test_netscope.db"
@@ -32,11 +33,12 @@ os.environ["SCAN_ALLOWED_CIDRS"] = "127.0.0.1/32,::1/128"
 # Keep test state out of the normal development database.
 os.environ["TSHARK_PATH"] = ""
 
-if TEST_DB_FILE.exists():
-    try:
-        TEST_DB_FILE.unlink()
-    except PermissionError:
-        pass
+for _test_db_file in (TEST_DB_FILE, TEST_USAGE_DB_FILE):
+    if _test_db_file.exists():
+        try:
+            _test_db_file.unlink()
+        except PermissionError:
+            pass
 
 
 @pytest.fixture(scope="session")
@@ -107,14 +109,27 @@ def cloud_consent(monkeypatch):
 def grant_chat_consent(admin_client, cloud_consent):
     """Create a chat session, then grant explicit consent for that investigation."""
 
-    async def _grant(message: str, capture_id=None) -> str:
+    async def _grant(message: str, capture_id=None, provider: str = "anthropic") -> str:
         payload = {"message": message}
         if capture_id:
             payload["capture_id"] = capture_id
         seed = await admin_client.post("/chat", json=payload)
         assert seed.status_code == 200, seed.text
         session_id = seed.json()["session_id"]
-        cloud_consent.grant(session_id, "anthropic")
+        cloud_consent.grant(session_id, provider)
         return session_id
 
     return _grant
+
+
+@pytest.fixture(autouse=True)
+def reset_gemini_usage_limiter():
+    """Keep installation-level Gemini request accounting isolated per test."""
+    try:
+        from usage import gemini_usage_limiter
+    except ImportError:
+        yield
+        return
+    gemini_usage_limiter.reset()
+    yield
+    gemini_usage_limiter.reset()
